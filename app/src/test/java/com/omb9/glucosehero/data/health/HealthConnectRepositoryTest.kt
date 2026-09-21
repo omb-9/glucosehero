@@ -736,6 +736,7 @@ private class FakeEntryDao : EntryDao {
     override suspend fun recentEntries(limit: Int): List<EntryEntity> = emptyList()
     override suspend fun entriesSince(since: Long): List<EntryEntity> = emptyList()
     override suspend fun latestGlucoseReading(): GlucosePointRow? = null
+    override suspend fun recentGlucoseReadings(limit: Int): List<GlucosePointRow> = emptyList()
     override suspend fun taggedEntries(): List<EntryEntity> = emptyList()
     override suspend fun tagAnalyticsRows(since: Long, windowStart: Long, windowEnd: Long, target: Long): List<TagAnalyticsRow> = emptyList()
     override suspend fun glucoseReadingPointsSince(since: Long): List<GlucosePointRow> = emptyList()

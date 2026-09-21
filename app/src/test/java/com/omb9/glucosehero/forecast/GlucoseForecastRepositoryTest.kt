@@ -186,6 +186,7 @@ private class RecordingEntryDao : EntryDao {
     override suspend fun dailySummaries(since: Long, limit: Int): List<DailyGlucoseSummary> = emptyList()
     override suspend fun recentEntries(limit: Int): List<EntryEntity> = emptyList()
     override suspend fun latestGlucoseReading(): GlucosePointRow? = null
+    override suspend fun recentGlucoseReadings(limit: Int): List<GlucosePointRow> = emptyList()
     override suspend fun taggedEntries(): List<EntryEntity> = emptyList()
     override suspend fun tagAnalyticsRows(
         since: Long,

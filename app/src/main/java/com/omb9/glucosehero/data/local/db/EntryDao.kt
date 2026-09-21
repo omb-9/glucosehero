@@ -385,6 +385,22 @@ interface EntryDao {
     )
     suspend fun latestGlucoseReading(): GlucosePointRow?
 
+    /**
+     * Newest [limit] glucose rows from the `glucose_readings` view, newest
+     * first. SOS confirmation uses a small bound (2) rather than an
+     * unbounded lookback.
+     */
+    @Query(
+        """
+        SELECT timestamp, glucose_mgdl AS glucoseMgdl
+        FROM glucose_readings
+        WHERE glucose_mgdl IS NOT NULL
+        ORDER BY timestamp DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun recentGlucoseReadings(limit: Int): List<GlucosePointRow>
+
     // ---------- Hashtag analytics ----------
 
     /**
