@@ -31,6 +31,7 @@ import java.time.Clock
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -261,12 +262,98 @@ class BackupDatabaseRoundTripTest {
 
         val dir = File(context.filesDir, "backups")
         val snapshots = dir.listFiles { file ->
-            file.isFile && file.name.startsWith("pre-import-") && file.name.endsWith(".json")
+            file.isFile &&
+                file.name.startsWith("pre-import-") &&
+                file.name.endsWith(EncryptedBackupCipher.FILE_SUFFIX)
         } ?: emptyArray()
 
         assertEquals(2, snapshots.size)
         snapshots.forEach { assertTrue(it.absolutePath.startsWith(context.filesDir.absolutePath)) }
         assertNotNull(backupManager.latestPreImportSnapshot())
+        assertTrue(
+            backupManager.latestPreImportSnapshot()!!.name.endsWith(EncryptedBackupCipher.FILE_SUFFIX),
+        )
+    }
+
+    @Test
+    fun preImportSnapshot_beginsWithGhzkMagicAndOmitsPlaintextNote() = runBlocking {
+        val canary = "TASKC_PLAINTEXT_CANARY_NOTE"
+        val original = seed()
+        db.entryDao().insert(
+            original.entry.copy(id = 0L, uuid = "entry-uuid-canary", note = canary),
+        )
+        val incoming = ByteArrayOutputStream().also { backupManager.exportTo(it) }.toByteArray()
+        backupManager.importFrom(ByteArrayInputStream(incoming), ImportMode.MERGE)
+
+        val snapshot = backupManager.latestPreImportSnapshot()
+        assertNotNull(snapshot)
+        val bytes = snapshot!!.readBytes()
+        assertTrue(bytes.size >= EncryptedBackupCipher.MAGIC.size)
+        assertTrue(EncryptedBackupCipher.matchesMagic(bytes.copyOf(EncryptedBackupCipher.MAGIC.size)))
+        assertTrue(snapshot.name.endsWith(EncryptedBackupCipher.FILE_SUFFIX))
+        val raw = String(bytes, Charsets.ISO_8859_1)
+        assertFalse(raw.contains(canary))
+    }
+
+    @Test
+    fun restoreLatestPreImportSnapshot_bringsBackOriginalRows() = runBlocking {
+        val original = seed()
+        val incoming = ByteArrayOutputStream().also {
+            encodeEnvelope(
+                BackupEnvelope(
+                    counts = BackupCounts(entries = 1),
+                    entries = listOf(
+                        BackupEntry(
+                            id = 99L,
+                            timestamp = 9_000L,
+                            glucoseMgdl = 80.0,
+                            note = "IMPORTED_REPLACEMENT_NOTE",
+                            uuid = "entry-uuid-imported",
+                        ),
+                    ),
+                ),
+                it,
+            )
+        }.toByteArray()
+
+        backupManager.importFrom(ByteArrayInputStream(incoming), ImportMode.REPLACE)
+
+        assertEquals(1, db.entryDao().countAll())
+        assertEquals("entry-uuid-imported", db.entryDao().getAll().single().uuid)
+        assertEquals(0, db.foodDao().countAll())
+
+        backupManager.restoreLatestPreImportSnapshot()
+
+        assertEquals(listOf(original.entry), db.entryDao().getAll())
+        assertEquals(listOf(original.food), db.foodDao().getAll())
+        assertEquals(listOf(original.supply), db.supplyDao().getAll())
+        assertEquals(listOf(original.sample), db.glucoseSampleDao().getAll())
+        assertEquals(listOf(original.chat), db.chatMessageDao().getAll())
+        assertEquals(listOf(original.pending), db.pendingAiQueryDao().getAll())
+        assertEquals(listOf(original.insight), db.insightDao().getAll())
+    }
+
+    @Test
+    fun preImportSnapshot_deletesLegacyPlaintextJson() = runBlocking {
+        val dir = File(context.filesDir, "backups").apply { mkdirs() }
+        val legacy = File(dir, "pre-import-1.json").apply {
+            writeText("""{"note":"LEGACY_PLAINTEXT_CANARY"}""")
+        }
+        assertTrue(legacy.exists())
+
+        seed()
+        val bytes = ByteArrayOutputStream().also { backupManager.exportTo(it) }.toByteArray()
+        backupManager.importFrom(ByteArrayInputStream(bytes), ImportMode.MERGE)
+
+        assertFalse(legacy.exists())
+        val jsonLeft = dir.listFiles { file ->
+            file.isFile && file.name.startsWith("pre-import-") && file.name.endsWith(".json")
+        } ?: emptyArray()
+        assertEquals(0, jsonLeft.size)
+        val snapshot = backupManager.latestPreImportSnapshot()
+        assertNotNull(snapshot)
+        assertTrue(snapshot!!.name.endsWith(EncryptedBackupCipher.FILE_SUFFIX))
+        assertFalse(String(snapshot.readBytes(), Charsets.ISO_8859_1).contains("LEGACY_PLAINTEXT_CANARY"))
     }
 
     @Test

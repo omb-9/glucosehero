@@ -116,6 +116,7 @@ class BackupManager @Inject constructor(
     val hasPreImportSnapshot: StateFlow<Boolean> = _hasPreImportSnapshot.asStateFlow()
 
     init {
+        prunePreImportSnapshots(File(context.filesDir, SNAPSHOT_DIR), SNAPSHOT_KEEP)
         _hasPreImportSnapshot.value = latestPreImportSnapshot() != null
     }
 
@@ -752,21 +753,41 @@ class BackupManager @Inject constructor(
         )
     }
 
+    /**
+     * Writes a device-bound encrypted snapshot of the current log into
+     * `filesDir/backups/` so a one-tap undo is available after import.
+     *
+     * The payload is the same sanitized JSON envelope as a user export:
+     * [writeBackup] applies [ExportWhitelist] first. This method then wraps
+     * that already-sanitized stream with
+     * [EncryptedBackupCipher.encryptingOutputStream] so the file on disk
+     * starts with the GHZK magic. Do not reverse that order; secrets must
+     * never enter the ciphertext.
+     *
+     * The per-file data key is wrapped by a non-exportable Android Keystore
+     * key, so this snapshot cannot be decrypted after a Keystore loss, a
+     * reinstall, or on another device. That is acceptable for a local
+     * one-tap undo and unacceptable as a portable backup. Portable backups
+     * remain the JSON / `.ghzk` files the user exports from Settings.
+     */
     private suspend fun writePreImportSnapshot() {
         val dir = File(context.filesDir, SNAPSHOT_DIR).apply { mkdirs() }
-        val file = File(dir, "$SNAPSHOT_PREFIX${System.currentTimeMillis()}-${System.nanoTime()}.json")
-        FileOutputStream(file).use { writeBackup(it) { } }
+        val file = File(
+            dir,
+            "$SNAPSHOT_PREFIX${System.currentTimeMillis()}-${System.nanoTime()}${EncryptedBackupCipher.FILE_SUFFIX}",
+        )
+        FileOutputStream(file).use { raw ->
+            encryptedBackupCipher.encryptingOutputStream(raw).use { encrypted ->
+                writeBackup(encrypted) { }
+            }
+        }
         prunePreImportSnapshots(dir, SNAPSHOT_KEEP)
         _hasPreImportSnapshot.value = latestPreImportSnapshot() != null
     }
 
     private fun preImportSnapshotFiles(): List<File> {
         val dir = File(context.filesDir, SNAPSHOT_DIR)
-        return dir.listFiles { file ->
-            file.isFile &&
-                file.name.startsWith(SNAPSHOT_PREFIX) &&
-                file.name.endsWith(".json")
-        }?.toList().orEmpty()
+        return dir.listFiles { file -> isPreImportSnapshotFile(file) }?.toList().orEmpty()
     }
 
     private fun pruneTreeBackups(treeUri: Uri, keep: Int) {
@@ -832,7 +853,7 @@ class BackupManager @Inject constructor(
         const val EXPORT_PAGE_SIZE = 500
         const val IMPORT_BATCH_SIZE = 500
         const val SNAPSHOT_DIR = "backups"
-        const val SNAPSHOT_PREFIX = "pre-import-"
+        const val SNAPSHOT_PREFIX = PRE_IMPORT_SNAPSHOT_PREFIX
         const val SNAPSHOT_KEEP = 2
         const val AUTO_BACKUP_KEEP = 5
 
@@ -841,19 +862,34 @@ class BackupManager @Inject constructor(
     }
 }
 
+internal const val PRE_IMPORT_SNAPSHOT_PREFIX = "pre-import-"
+internal const val PRE_IMPORT_SNAPSHOT_LEGACY_SUFFIX = ".json"
+
+internal fun isPreImportSnapshotFile(file: File): Boolean {
+    if (!file.isFile) return false
+    if (!file.name.startsWith(PRE_IMPORT_SNAPSHOT_PREFIX)) return false
+    return file.name.endsWith(EncryptedBackupCipher.FILE_SUFFIX) ||
+        file.name.endsWith(PRE_IMPORT_SNAPSHOT_LEGACY_SUFFIX)
+}
+
+internal fun isLegacyPlaintextPreImportSnapshot(file: File): Boolean =
+    file.isFile &&
+        file.name.startsWith(PRE_IMPORT_SNAPSHOT_PREFIX) &&
+        file.name.endsWith(PRE_IMPORT_SNAPSHOT_LEGACY_SUFFIX)
+
 /**
- * Keeps only the [keep] newest `pre-import-*.json` files in [dir]. Other
- * files in the directory are left alone.
+ * Deletes leftover plaintext `pre-import-*.json` snapshots from older
+ * builds, then keeps only the [keep] newest encrypted `pre-import-*.ghzk`
+ * files in [dir]. Other files in the directory are left alone.
  */
 internal fun prunePreImportSnapshots(dir: File, keep: Int) {
-    dir.listFiles { file ->
-        file.isFile &&
-            file.name.startsWith("pre-import-") &&
-            file.name.endsWith(".json")
-    }
-        ?.sortedByDescending { it.lastModified() }
-        ?.drop(keep)
-        ?.forEach { it.delete() }
+    val snapshots = dir.listFiles { file -> isPreImportSnapshotFile(file) }?.toList().orEmpty()
+    snapshots.filter { isLegacyPlaintextPreImportSnapshot(it) }.forEach { it.delete() }
+    snapshots
+        .filter { it.exists() && !isLegacyPlaintextPreImportSnapshot(it) }
+        .sortedByDescending { it.lastModified() }
+        .drop(keep)
+        .forEach { it.delete() }
 }
 
 /** android.util.JsonWriter adapter for [streamBackupEnvelope]. */
