@@ -5,8 +5,10 @@ import android.telephony.SmsManager
 
 /**
  * Per-recipient SMS outcome. Success is only [SENT] ([Activity.RESULT_OK]
- * from the sentIntent). "At least one send() call did not throw" is not
- * success: the radio or carrier can still drop the message.
+ * from the sentIntent). [HANDED_TO_MESSAGING_APP] means the composer was
+ * actually started, not that the radio sent a message. [NOT_DELIVERABLE]
+ * means the composer could not be opened (no SEND_SMS and process not
+ * STARTED). A null sentIntent code is [FAILED], not success.
  */
 enum class SmsSendStatus {
     SENT,
@@ -14,6 +16,7 @@ enum class SmsSendStatus {
     RADIO_OFF,
     FAILED,
     HANDED_TO_MESSAGING_APP,
+    NOT_DELIVERABLE,
 }
 
 data class RecipientSmsResult(

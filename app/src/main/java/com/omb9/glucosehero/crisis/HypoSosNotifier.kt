@@ -101,6 +101,12 @@ class HypoSosNotifier @Inject constructor(
     @SuppressLint("MissingPermission")
     fun notifyDispatchResult(results: List<RecipientSmsResult>) {
         if (!canNotify()) return
+        val kind = dispatchNotificationKind(results)
+        val titleRes = when (kind) {
+            SosDispatchNotifKind.SUCCESS -> R.string.notif_hypo_sos_sent_title
+            SosDispatchNotifKind.HANDOFF -> R.string.notif_hypo_sos_handoff_title
+            SosDispatchNotifKind.FAILURE -> R.string.notif_hypo_sos_failed_title
+        }
         val body = if (results.isEmpty()) {
             context.getString(R.string.notif_hypo_sos_failed_body)
         } else {
@@ -114,17 +120,44 @@ class HypoSosNotifier @Inject constructor(
                         context.getString(R.string.notif_hypo_sos_radio_off, result.label)
                     SmsSendStatus.HANDED_TO_MESSAGING_APP ->
                         context.getString(R.string.notif_hypo_sos_handed_to_app, result.label)
+                    SmsSendStatus.NOT_DELIVERABLE ->
+                        context.getString(R.string.notif_hypo_sos_not_deliverable, result.label)
                     SmsSendStatus.FAILED ->
                         context.getString(R.string.notif_hypo_sos_failed_recipient, result.label)
                 }
             }
         }
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_glucosehero)
-            .setContentTitle(context.getString(R.string.notif_hypo_sos_sent_title))
+            .setContentTitle(context.getString(titleRes))
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+        if (kind == SosDispatchNotifKind.FAILURE) {
+            builder.setCategory(NotificationCompat.CATEGORY_ERROR)
+        }
+        NotificationManagerCompat.from(context).notify(RESULT_ID, builder.build())
+    }
+
+    /**
+     * Cooldown blocked a second SOS. Distinct from [notifyDispatchResult]
+     * success copy. Still POST_NOTIFICATIONS-gated; the last-attempt row
+     * on Emergency SOS remains the durable record.
+     */
+    @SuppressLint("MissingPermission")
+    fun notifyDispatchSuppressed(nextAllowedAtMillis: Long, use24Hour: Boolean) {
+        if (!canNotify()) return
+        val whenText = Formatters.time(nextAllowedAtMillis, use24Hour)
+        val body = context.getString(R.string.notif_hypo_sos_suppressed_body, whenText)
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_glucosehero)
+            .setContentTitle(context.getString(R.string.notif_hypo_sos_suppressed_title))
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
             .build()
         NotificationManagerCompat.from(context).notify(RESULT_ID, notification)
     }
@@ -139,7 +172,7 @@ class HypoSosNotifier @Inject constructor(
     companion object {
         const val CHANNEL_ID = "hypo_sos"
         const val PROMPT_ID = 4310
-        private const val RESULT_ID = 4311
+        internal const val RESULT_ID = 4311
         private const val REQUEST_PROMPT = 4312
         private const val REQUEST_DISMISS = 4313
     }
