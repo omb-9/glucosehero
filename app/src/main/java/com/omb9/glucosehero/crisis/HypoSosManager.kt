@@ -1,15 +1,12 @@
 package com.omb9.glucosehero.crisis
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.location.Location
-import android.location.LocationManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -49,6 +46,7 @@ class HypoSosManager @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
     private val notifier: HypoSosNotifier,
     private val smsSender: HypoSosSmsSender,
+    private val locationSource: SosLocationSource,
 ) {
 
     private val mutex = Mutex()
@@ -190,8 +188,8 @@ class HypoSosManager @Inject constructor(
         }
         val contacts = settingsDataStore.caregiverContacts.first()
             .filter { it.phone.isNotBlank() }
-        val location = lastKnownLocation()
-        val body = sosMessage(pending, location)
+        val location = resolveDispatchLocation()
+        val body = formatSosMessage(pending, location)
         val hasSms = hasSmsPermission()
         val results = contacts.map { contact ->
             val status = smsSender.dispatch(contact.phone, body, hasSms)
@@ -295,25 +293,34 @@ class HypoSosManager @Inject constructor(
         context.stopService(Intent(context, HypoSosForegroundService::class.java))
     }
 
+    /**
+     * Dispatch-time location. Tries a fresh platform fix for up to
+     * [CrisisDetector.SOS_LOCATION_FIX_TIMEOUT_MILLIS] (20 s). That wait
+     * runs after the countdown has already expired, so it cannot extend
+     * the user's dismiss window ([CrisisDetector.MIN_SOS_TIMEOUT_MINUTES]
+     * is 5 minutes). Last-known fixes that fail age or accuracy filters
+     * are dropped; the SMS then says location unavailable instead of
+     * embedding a stale maps link.
+     *
+     * API 30+: [android.location.LocationManager.getCurrentLocation]. API 26-29:
+     * one-shot [android.location.LocationManager.requestLocationUpdates] with
+     * the same caller timeout.
+     */
+    private suspend fun resolveDispatchLocation(): SosLocationFix? {
+        if (!hasLocationPermission()) return null
+        val fix = resolveSosLocation(locationSource, Instant.now().toEpochMilli())
+        if (fix == null) {
+            Log.w(
+                TAG,
+                "Skipping SOS map link: no location passed age/accuracy filters",
+            )
+        }
+        return fix
+    }
+
     private suspend fun inPostDismissCooldown(nowMillis: Long): Boolean {
         val last = settingsDataStore.hypoSosLastDismissMillis.first() ?: return false
         return nowMillis - last < DISMISS_COOLDOWN_MILLIS
-    }
-
-    private fun lastKnownLocation(): Location? {
-        if (!hasLocationPermission()) return null
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val providers = buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(LocationManager.FUSED_PROVIDER)
-            }
-            add(LocationManager.GPS_PROVIDER)
-            add(LocationManager.NETWORK_PROVIDER)
-        }
-        @SuppressLint("MissingPermission")
-        fun read(provider: String): Location? =
-            runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
-        return providers.firstNotNullOfOrNull { read(it) }
     }
 
     private fun hasLocationPermission(): Boolean {
@@ -330,16 +337,6 @@ class HypoSosManager @Inject constructor(
         ContextCompat.checkSelfPermission(
             context, Manifest.permission.SEND_SMS,
         ) == PackageManager.PERMISSION_GRANTED
-
-    private fun sosMessage(pending: HypoSosPending, location: Location?): String {
-        val maps = if (location != null) {
-            "https://maps.google.com/?q=${location.latitude},${location.longitude}"
-        } else {
-            "location unavailable"
-        }
-        return "GlucoseHero SOS: severe low glucose ${pending.glucoseMgdl.toInt()} mg/dL, " +
-            "trend ${pending.trendLabel}. $maps"
-    }
 
     private fun trendLabel(velocity: Double): String = when {
         velocity < -0.5 -> "falling fast"
