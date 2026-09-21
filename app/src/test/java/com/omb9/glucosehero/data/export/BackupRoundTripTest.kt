@@ -508,19 +508,19 @@ class BackupRoundTripTest {
     }
 
     @Test
-    fun prunePreImportSnapshots_keepsOnlyTwoNewest() {
+    fun prunePreImportSnapshots_keepsOnlyTwoNewestEncrypted() {
         val dir = kotlin.io.path.createTempDirectory("gh-snapshots").toFile()
         try {
-            val older = File(dir, "pre-import-1.json").apply {
-                writeText("{}")
+            val older = File(dir, "pre-import-1.ghzk").apply {
+                writeText("enc-old")
                 setLastModified(1_000L)
             }
-            val middle = File(dir, "pre-import-2.json").apply {
-                writeText("{}")
+            val middle = File(dir, "pre-import-2.ghzk").apply {
+                writeText("enc-mid")
                 setLastModified(2_000L)
             }
-            val newest = File(dir, "pre-import-3.json").apply {
-                writeText("{}")
+            val newest = File(dir, "pre-import-3.ghzk").apply {
+                writeText("enc-new")
                 setLastModified(3_000L)
             }
             File(dir, "notes.md").writeText("leave me")
@@ -532,6 +532,42 @@ class BackupRoundTripTest {
             assertTrue(newest.exists())
             assertTrue(File(dir, "notes.md").exists())
             assertEquals(2, dir.listFiles { _, name -> name.startsWith("pre-import-") }!!.size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun prunePreImportSnapshots_deletesLegacyJsonAndStillSeesThemAsSnapshots() {
+        val dir = kotlin.io.path.createTempDirectory("gh-snapshots").toFile()
+        try {
+            val legacyNewest = File(dir, "pre-import-9.json").apply {
+                writeText("""{"note":"LEGACY_PLAINTEXT_CANARY"}""")
+                setLastModified(9_000L)
+            }
+            val legacyOlder = File(dir, "pre-import-1.json").apply {
+                writeText("{}")
+                setLastModified(1_000L)
+            }
+            val encrypted = File(dir, "pre-import-2.ghzk").apply {
+                writeText("enc")
+                setLastModified(2_000L)
+            }
+            File(dir, "notes.md").writeText("leave me")
+
+            assertTrue(isPreImportSnapshotFile(legacyNewest))
+            assertTrue(isPreImportSnapshotFile(legacyOlder))
+            assertTrue(isLegacyPlaintextPreImportSnapshot(legacyNewest))
+
+            prunePreImportSnapshots(dir, keep = 2)
+
+            assertFalse(legacyNewest.exists())
+            assertFalse(legacyOlder.exists())
+            assertTrue(encrypted.exists())
+            assertTrue(File(dir, "notes.md").exists())
+            val remaining = dir.listFiles { _, name -> name.startsWith("pre-import-") }!!
+            assertEquals(1, remaining.size)
+            assertTrue(remaining.single().name.endsWith(".ghzk"))
         } finally {
             dir.deleteRecursively()
         }

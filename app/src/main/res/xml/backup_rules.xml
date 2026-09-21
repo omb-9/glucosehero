@@ -10,4 +10,9 @@
          the raw SQLite files out of cloud backup makes the app's behaviour match
          that positioning instead of silently shipping a second, system-managed copy. -->
     <exclude domain="database" path="." />
+
+    <!-- Pre-import undo snapshots live under filesDir/backups/. They used to
+         be plaintext JSON of the full log (including Hero chat). They are now
+         device-bound ciphertext, but they still must not go to Auto Backup. -->
+    <exclude domain="file" path="backups/" />
 </full-backup-content>
