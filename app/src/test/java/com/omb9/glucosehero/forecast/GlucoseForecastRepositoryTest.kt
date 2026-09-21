@@ -166,6 +166,7 @@ private class RecordingEntryDao : EntryDao {
     override fun observeGlucoseReadingsPoints(since: Long): Flow<List<GlucosePointRow>> = unsupported()
     override fun observeGlucoseReadingsMaxTimestamp(): Flow<Long?> = unsupported()
     override fun observeById(id: Long): Flow<EntryEntity?> = unsupported()
+    override suspend fun getById(id: Long): EntryEntity? = entries.find { it.id == id }
     override suspend fun searchEntries(query: String): List<EntryEntity> = emptyList()
     override suspend fun recentMedications(): List<RecentMedicationRow> = emptyList()
     override suspend fun insert(entity: EntryEntity): Long = 1L

@@ -1,5 +1,6 @@
 package com.omb9.glucosehero.ui.entrydetail
 
+import com.omb9.glucosehero.domain.model.EntrySource
 import com.omb9.glucosehero.domain.model.GlucoseUnit
 import com.omb9.glucosehero.domain.model.LogEvent
 import com.omb9.glucosehero.domain.model.UserSettings
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /**
@@ -62,5 +64,53 @@ class EntryDetailSeedingTest {
         // A save with no user edit re-parses the seeded string against the real unit.
         val saved = form.toDraft().toLogEvent(mmol, form.timestamp)
         assertEquals(110.0, saved!!.glucoseMgdl!!, 0.5)
+    }
+
+    @Test
+    fun `an unchanged form is not dirty even though each parse mints a uuid`() {
+        val settings = UserSettings(unit = GlucoseUnit.MGDL)
+        val stored = LogEvent(
+            id = 7L,
+            timestamp = timestamp,
+            glucoseMgdl = 110.0,
+            source = EntrySource.MANUAL,
+            uuid = "stored-uuid",
+        )
+        val form = seedEntryDetailForm(stored, settings)
+        val first = form.toDraft().toLogEvent(settings, form.timestamp)
+        val second = form.toDraft().toLogEvent(settings, form.timestamp)
+        assertNotEquals(first, second)
+        assertEquals(false, userEditableFieldsDiffer(first, second))
+    }
+
+    @Test
+    fun `a real note edit is dirty after ignoring minted uuids`() {
+        val settings = UserSettings(unit = GlucoseUnit.MGDL)
+        val stored = LogEvent(id = 7L, timestamp = timestamp, glucoseMgdl = 110.0, note = "a")
+        val baseline = seedEntryDetailForm(stored, settings)
+        val edited = baseline.copy(note = "b")
+        val currentEvent = edited.toDraft().toLogEvent(settings, edited.timestamp)
+        val baselineEvent = baseline.toDraft().toLogEvent(settings, baseline.timestamp)
+        assertEquals(true, userEditableFieldsDiffer(currentEvent, baselineEvent))
+    }
+
+    @Test
+    fun `save copies system-owned columns from the loaded entry`() {
+        val stored = LogEvent(
+            id = 7L,
+            timestamp = timestamp,
+            glucoseMgdl = 110.0,
+            note = "keep",
+            source = EntrySource.HERO_AI,
+            uuid = "keep-uuid",
+            hcRecordId = null,
+            endTime = 99L,
+        )
+        val parsed = LogEvent(timestamp = timestamp, glucoseMgdl = 110.0, note = "keep")
+        val merged = parsed.copy(id = stored.id).withSystemOwnedColumnsFrom(stored)
+        assertEquals(7L, merged.id)
+        assertEquals(EntrySource.HERO_AI, merged.source)
+        assertEquals("keep-uuid", merged.uuid)
+        assertEquals(99L, merged.endTime)
     }
 }
