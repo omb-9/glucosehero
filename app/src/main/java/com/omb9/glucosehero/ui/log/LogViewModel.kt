@@ -12,7 +12,6 @@ import com.omb9.glucosehero.data.local.datastore.SettingsDataStore
 import com.omb9.glucosehero.data.local.db.EntryDao
 import com.omb9.glucosehero.data.local.db.GlucoseHeroDatabase
 import com.omb9.glucosehero.data.local.db.RecentMedicationRow
-import com.omb9.glucosehero.data.local.entity.EntryEntity
 import com.omb9.glucosehero.data.local.entity.FoodEntity
 import com.omb9.glucosehero.data.local.entity.toDomain
 import com.omb9.glucosehero.data.remote.off.OffBarcodeLookup
@@ -338,7 +337,7 @@ class LogViewModel @Inject constructor(
         .mapLatest { query ->
             val trimmed = query.trim()
             if (trimmed.isBlank()) emptyList()
-            else entryDao.searchEntries(trimmed).map { it.toLogEvent() }
+            else entryDao.searchEntries(trimmed).map { it.toDomain() }
         }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -447,7 +446,7 @@ class LogViewModel @Inject constructor(
                 val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
                 val end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
                 entryDao.observeEntriesBetween(start, end)
-                    .map { entries -> entries.map { it.toLogEvent() } }
+                    .map { entries -> entries.map { it.toDomain() } }
             }
         }
         .combine(logFormatting) { entries, formatting -> entries.toLogListItems(formatting) }
@@ -1080,8 +1079,6 @@ class LogViewModel @Inject constructor(
             postMealReminderEnabled = settings.value?.postMealRemindersEnabled ?: true,
         )
     }
-
-    private fun EntryEntity.toLogEvent(): LogEvent = toDomain().copy(source = source)
 
     private fun LogEvent.qualifiesForStreak(): Boolean =
         glucoseMgdl != null ||

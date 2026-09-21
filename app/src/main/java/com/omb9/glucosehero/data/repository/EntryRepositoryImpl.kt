@@ -44,16 +44,16 @@ class EntryRepositoryImpl @Inject constructor(
 ) : EntryRepository {
 
     override fun observeEntries(sinceMillis: Long): Flow<List<LogEvent>> =
-        entryDao.observeEventsSince(sinceMillis).map { list -> list.map { it.toLogEvent() } }
+        entryDao.observeEventsSince(sinceMillis).map { list -> list.map { it.toDomain() } }
 
     override fun observePagedEntries(): Flow<PagingData<LogEvent>> =
         Pager(
             config = PagingConfig(pageSize = 50, enablePlaceholders = false),
             pagingSourceFactory = { entryDao.pagingSource() },
-        ).flow.map { pagingData -> pagingData.map { it.toLogEvent() } }
+        ).flow.map { pagingData -> pagingData.map { it.toDomain() } }
 
     override fun observeGlucose(sinceMillis: Long): Flow<List<LogEvent>> =
-        entryDao.observeGlucoseEventsSince(sinceMillis).map { list -> list.map { it.toLogEvent() } }
+        entryDao.observeGlucoseEventsSince(sinceMillis).map { list -> list.map { it.toDomain() } }
 
     override fun observeGlucoseStats(sinceMillis: Long): Flow<GlucoseStats> =
         entryDao.observeGlucoseStatsSince(sinceMillis)
@@ -74,7 +74,7 @@ class EntryRepositoryImpl @Inject constructor(
         }
 
     override fun observeEntry(id: Long): Flow<LogEvent?> =
-        entryDao.observeById(id).map { it?.toLogEvent() }
+        entryDao.observeById(id).map { it?.toDomain() }
 
     override suspend fun add(event: LogEvent): Long {
         val entity = event.toEntity()
@@ -85,8 +85,24 @@ class EntryRepositoryImpl @Inject constructor(
         return id
     }
 
+    /**
+     * Persists user-editable columns from [event] and keeps the four
+     * system-owned columns (`source`, `hcRecordId`, `endTime`, `uuid`) from
+     * the stored row, ignoring whatever the incoming [LogEvent] carries for
+     * them. A missing row is not inserted.
+     */
     override suspend fun update(event: LogEvent) {
-        val entity = event.toEntity()
+        val stored = entryDao.getById(event.id)
+        if (stored == null) {
+            error("Cannot update entry ${event.id}: row does not exist")
+        }
+        val entity = event.toEntity().copy(
+            id = stored.id,
+            source = stored.source,
+            hcRecordId = stored.hcRecordId,
+            endTime = stored.endTime,
+            uuid = stored.uuid,
+        )
         entryDao.update(entity)
         healthConnectRepository?.writeEntry(entity, updatedAtMillis = System.currentTimeMillis())
     }
@@ -106,10 +122,10 @@ class EntryRepositoryImpl @Inject constructor(
         entryDao.dailySummaries(sinceMillis, limit)
 
     override suspend fun recentEntries(limit: Int): List<LogEvent> =
-        entryDao.recentEntries(limit).map { it.toLogEvent() }
+        entryDao.recentEntries(limit).map { it.toDomain() }
 
     override suspend fun entriesSince(sinceMillis: Long): List<LogEvent> =
-        entryDao.entriesSince(sinceMillis).map { it.toLogEvent() }
+        entryDao.entriesSince(sinceMillis).map { it.toDomain() }
 
     override suspend fun latestGlucoseReading(): GlucosePointRow? =
         entryDao.latestGlucoseReading()
@@ -144,8 +160,6 @@ class EntryRepositoryImpl @Inject constructor(
         const val STREAK_SINCE_MILLIS = 0L
     }
 }
-
-private fun EntryEntity.toLogEvent(): LogEvent = toDomain().copy(source = source)
 
 private fun EntryEntity.toWebhookPayload() = WebhookEntryPayload(
     id = id,

@@ -249,6 +249,7 @@ class EntryDetailViewModel @Inject constructor(
         if (!_form.value.isSeeded) return null
         return _form.value.toDraft().toLogEvent(settings, _form.value.timestamp)
             ?.copy(id = current.id)
+            ?.withSystemOwnedColumnsFrom(current)
     }
 
     fun save(onDone: () -> Unit) {
@@ -261,6 +262,7 @@ class EntryDetailViewModel @Inject constructor(
         val updated = formState.toDraft()
             .toLogEvent(settings, formState.timestamp)
             ?.copy(id = current.id)
+            ?.withSystemOwnedColumnsFrom(current)
             ?: return
 
         val isCrisis = CrisisDetector.isCrisis(updated.note)
@@ -313,6 +315,10 @@ class EntryDetailViewModel @Inject constructor(
      * whether the user has made a real change. Compares the *parsed* [LogEvent]
      * the form would persist, so a cosmetic edit like "120" → "0120" (same
      * glucose) still counts as unchanged.
+     *
+     * System-owned columns (`uuid`, `hcRecordId`, `endTime`, `source`) are
+     * stripped before comparison: each [com.omb9.glucosehero.ui.log.toLogEvent]
+     * call mints a new uuid, and the form never edits those fields.
      */
     private fun EntryDetailFormState.changedFrom(
         baseline: EntryDetailFormState,
@@ -320,8 +326,31 @@ class EntryDetailViewModel @Inject constructor(
     ): Boolean {
         val currentEvent = this.toDraft().toLogEvent(settings, this.timestamp)
         val baselineEvent = baseline.toDraft().toLogEvent(settings, baseline.timestamp)
-        return currentEvent != baselineEvent
+        return userEditableFieldsDiffer(currentEvent, baselineEvent)
     }
+}
+
+/** Copies identity columns that the detail form does not edit. */
+internal fun LogEvent.withSystemOwnedColumnsFrom(stored: LogEvent): LogEvent = copy(
+    source = stored.source,
+    uuid = stored.uuid,
+    hcRecordId = stored.hcRecordId,
+    endTime = stored.endTime,
+)
+
+/**
+ * True when two parsed events differ on user-editable columns. Ignores
+ * `uuid` / `hcRecordId` / `endTime` / `source` so a freshly minted uuid does
+ * not make an unchanged form look dirty.
+ */
+internal fun userEditableFieldsDiffer(current: LogEvent?, baseline: LogEvent?): Boolean {
+    fun LogEvent?.normalized(): LogEvent? = this?.copy(
+        uuid = "",
+        hcRecordId = null,
+        endTime = null,
+        source = EntrySource.MANUAL,
+    )
+    return current.normalized() != baseline.normalized()
 }
 
 /**

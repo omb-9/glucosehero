@@ -1,5 +1,7 @@
 package com.omb9.glucosehero.domain.model
 
+import java.util.UUID
+
 /**
  * A single metric slot an event can carry. Used to derive presence-based UI
  * affordances (status dots, multi-metric subtitles) without a stored `type`
@@ -18,6 +20,14 @@ enum class Metric { GLUCOSE, INSULIN, CARBS, MEDICATION, EXERCISE, NOTE, MOOD }
  * [glucoseMgdl] is always stored canonically in mg/dL regardless of the
  * display unit, so SQL aggregates (AVG/MIN/MAX, time-in-range) never need
  * conversion.
+ *
+ * [uuid], [hcRecordId], [endTime], and [source] are system-owned identity
+ * columns. User-facing editors must not invent new values for them on save;
+ * [com.omb9.glucosehero.data.repository.EntryRepositoryImpl.update] copies
+ * them from the stored row. [uuid] defaults to a fresh random value so a
+ * newly constructed insert has a stable backup-merge identity; two
+ * [LogEvent] instances with identical user-facing fields are therefore not
+ * equal unless they share that uuid.
  */
 data class LogEvent(
     val id: Long = 0L,
@@ -45,6 +55,22 @@ data class LogEvent(
     /** Saved-food library row this meal was picked from, if any. */
     val foodId: Long? = null,
     val source: EntrySource = EntrySource.MANUAL,
+    /**
+     * Stable identity for backup MERGE ([com.omb9.glucosehero.data.local.db.EntryDao.insertIgnoreAll]).
+     * Minted once per event; must not change on edit.
+     */
+    val uuid: String = UUID.randomUUID().toString(),
+    /**
+     * Health Connect record id when this row was imported. Null for locally
+     * authored events. Required so re-imports stay idempotent and HC
+     * deletions can find the row.
+     */
+    val hcRecordId: String? = null,
+    /**
+     * End of a Health Connect interval (sleep/cycle). Null for instant events.
+     * Windowed analytics select on this column being non-null.
+     */
+    val endTime: Long? = null,
 ) {
     val isEmpty: Boolean
         get() = glucoseMgdl == null && insulinBasalUnits == null && insulinBolusUnits == null &&

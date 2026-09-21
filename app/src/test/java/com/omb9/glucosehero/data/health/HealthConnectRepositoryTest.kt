@@ -715,6 +715,7 @@ private class FakeEntryDao : EntryDao {
     override fun observeGlucoseReadingsPoints(since: Long): Flow<List<GlucosePointRow>> = throw UnsupportedOperationException()
     override fun observeGlucoseReadingsMaxTimestamp(): Flow<Long?> = throw UnsupportedOperationException()
     override fun observeById(id: Long): Flow<EntryEntity?> = throw UnsupportedOperationException()
+    override suspend fun getById(id: Long): EntryEntity? = inserted.find { it.id == id }
     override suspend fun searchEntries(query: String): List<EntryEntity> = emptyList()
     override suspend fun recentMedications(): List<RecentMedicationRow> = emptyList()
     override suspend fun insert(entity: EntryEntity): Long = 1L

@@ -130,6 +130,9 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE id = :id")
     fun observeById(id: Long): Flow<EntryEntity?>
 
+    @Query("SELECT * FROM entries WHERE id = :id")
+    suspend fun getById(id: Long): EntryEntity?
+
     /**
      * Free-text search across the note, meal description, and mood label
      * columns. Bounded to 200 rows newest-first: the entries table grows

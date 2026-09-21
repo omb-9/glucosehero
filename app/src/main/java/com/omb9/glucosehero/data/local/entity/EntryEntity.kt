@@ -55,6 +55,7 @@ data class EntryEntity(
     @ColumnInfo(name = "feeling_sick") val feelingSick: Boolean? = null,
 )
 
+/** Maps every persisted column onto [LogEvent], including system-owned identity. */
 fun EntryEntity.toDomain() = LogEvent(
     id = id,
     timestamp = timestamp,
@@ -75,8 +76,29 @@ fun EntryEntity.toDomain() = LogEvent(
     medicationDose = medicationDose,
     feelingSick = feelingSick,
     foodId = foodId,
+    source = source,
+    uuid = uuid,
+    hcRecordId = hcRecordId,
+    endTime = endTime,
 )
 
+/**
+ * Maps every [LogEvent] column onto a new [EntryEntity] row.
+ *
+ * This is the insert mapper: every column must be represented so a freshly
+ * authored event (or an imported one passed through [LogEvent]) does not
+ * silently fall back to [EntryEntity] defaults (`source = MANUAL`,
+ * `hcRecordId = null`, `endTime = null`, a newly minted `uuid`).
+ *
+ * Do not use this as the update path for system-owned columns. Callers that
+ * persist an edit must go through [com.omb9.glucosehero.data.repository.EntryRepositoryImpl.update],
+ * which copies `source`, `hcRecordId`, `endTime`, and `uuid` from the stored
+ * row. Distinct from `BackupEntry.toEntity()` in
+ * `data/export/BackupModels.kt`, which maps a backup DTO rather than [LogEvent].
+ *
+ * If [LogEvent.uuid] is blank, a uuid is minted here so the unique index is
+ * satisfied.
+ */
 fun LogEvent.toEntity() = EntryEntity(
     id = id,
     timestamp = timestamp,
@@ -91,10 +113,14 @@ fun LogEvent.toEntity() = EntryEntity(
     exerciseMinutes = exerciseMinutes,
     exerciseIntensity = exerciseIntensity,
     note = note,
+    source = source,
+    hcRecordId = hcRecordId,
+    endTime = endTime,
+    foodId = foodId,
+    uuid = uuid.ifBlank { UUID.randomUUID().toString() },
     moodScore = moodScore,
     moodLabel = moodLabel,
     medicationName = medicationName,
     medicationDose = medicationDose,
     feelingSick = feelingSick,
-    foodId = foodId,
 )
