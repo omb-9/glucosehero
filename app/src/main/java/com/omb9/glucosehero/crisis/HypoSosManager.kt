@@ -39,7 +39,10 @@ import kotlinx.serialization.encodeToString
 
 /**
  * Severe-hypo SOS: prompt, 5-minute dismiss window, then caregiver SMS
- * with GPS and trend. Journal-text crisis matching stays on [CrisisDetector].
+ * with GPS and trend. A second automatic dispatch inside
+ * [DISPATCH_COOLDOWN_MILLIS] notifies the user and records a last attempt
+ * instead of failing silently. Journal-text crisis matching stays on
+ * [CrisisDetector].
  */
 @Singleton
 class HypoSosManager @Inject constructor(
@@ -53,6 +56,12 @@ class HypoSosManager @Inject constructor(
     private val mutex = Mutex()
     private val _pending = MutableStateFlow<HypoSosPending?>(null)
     val pending: StateFlow<HypoSosPending?> = _pending.asStateFlow()
+
+    private val dispatchController = HypoSosDispatchController(
+        store = SettingsDispatchStore(),
+        send = { pending -> sendToCaregivers(pending) },
+        nowMillis = { System.currentTimeMillis() },
+    )
 
     val caregivers: Flow<List<CaregiverContact>> = settingsDataStore.caregiverContacts
 
@@ -88,7 +97,7 @@ class HypoSosManager @Inject constructor(
     }
 
     suspend fun onTimeout() {
-        mutex.withLock {
+        val outcome = mutex.withLock {
             val pending = settingsDataStore.hypoSosPending.first() ?: return
             if (System.currentTimeMillis() + 1_000L < pending.timeoutAtMillis) return
             testOnTimeout?.invoke()
@@ -96,8 +105,22 @@ class HypoSosManager @Inject constructor(
                 cancelLocked()
                 return
             }
-            dispatchLocked(pending)
+            dispatchController.dispatchLocked(bypassCooldown = false)
         }
+        publishDispatchOutcome(outcome)
+    }
+
+    /**
+     * User-initiated send from the cooldown-suppression notification.
+     * Bypasses [DISPATCH_COOLDOWN_MILLIS] but uses the same dispatch path
+     * as [onTimeout], including last-sent update and result reporting.
+     * Serialized on [mutex] so a double tap cannot send twice.
+     */
+    suspend fun onManualSend() {
+        val outcome = mutex.withLock {
+            dispatchController.dispatchLocked(bypassCooldown = true)
+        }
+        publishDispatchOutcome(outcome)
     }
 
     fun launchPromptUi() {
@@ -149,28 +172,67 @@ class HypoSosManager @Inject constructor(
         cancelTimeoutAlarm()
     }
 
-    private suspend fun dispatchLocked(pending: HypoSosPending) {
-        val lastSent = settingsDataStore.hypoSosLastSentMillis.first() ?: 0L
-        if (System.currentTimeMillis() - lastSent < DISPATCH_COOLDOWN_MILLIS) {
-            cancelLocked()
-            return
-        }
+    /**
+     * Same message composition, SMS delivery, and per-recipient results for
+     * automatic timeout and manual Send anyway. Caller must hold [mutex].
+     */
+    private suspend fun sendToCaregivers(pending: HypoSosPending): List<RecipientSmsResult> {
         val contacts = settingsDataStore.caregiverContacts.first()
             .filter { it.phone.isNotBlank() }
         val location = lastKnownLocation()
         val body = sosMessage(pending, location)
         val hasSms = hasSmsPermission()
-        val results = contacts.map { contact ->
-            val status = smsSender.dispatch(contact.phone, body, hasSms)
+        return contacts.map { contact ->
             RecipientSmsResult(
                 label = contact.name.ifBlank { contact.phone },
-                status = status,
+                status = smsSender.dispatch(contact.phone, body, hasSms),
             )
         }
-        settingsDataStore.setHypoSosLastSentMillis(System.currentTimeMillis())
-        cancelLocked()
-        notifier.notifyDispatchResult(results)
+    }
+
+    private suspend fun publishDispatchOutcome(outcome: HypoSosDispatchOutcome?) {
+        if (outcome == null) return
+        notifier.cancelPrompt()
+        when (outcome) {
+            is HypoSosDispatchOutcome.Suppressed -> {
+                val use24 = settingsDataStore.settings.first().use24HourTime
+                notifier.notifyDispatchSuppressed(outcome.nextAllowedAtMillis, use24)
+            }
+            is HypoSosDispatchOutcome.Completed -> notifier.notifyDispatchResult(outcome.results)
+        }
         stopService()
+    }
+
+    private inner class SettingsDispatchStore : HypoSosDispatchStore {
+        override suspend fun lastSentMillis(): Long? =
+            settingsDataStore.hypoSosLastSentMillis.first()
+
+        override suspend fun setLastSentMillis(millis: Long) =
+            settingsDataStore.setHypoSosLastSentMillis(millis)
+
+        override suspend fun livePending(): HypoSosPending? =
+            settingsDataStore.hypoSosPending.first()
+
+        override suspend fun setLivePending(pending: HypoSosPending?) {
+            settingsDataStore.setHypoSosPendingJson(
+                pending?.let { AppJson.encodeToString(it) },
+            )
+            _pending.value = pending
+            if (pending == null) cancelTimeoutAlarm()
+        }
+
+        override suspend fun manualPending(): HypoSosPending? =
+            settingsDataStore.hypoSosManualPending.first()
+
+        override suspend fun setManualPending(pending: HypoSosPending?) {
+            settingsDataStore.setHypoSosManualPendingJson(
+                pending?.let { AppJson.encodeToString(it) },
+            )
+        }
+
+        override suspend fun setLastAttempt(attempt: SosLastAttempt) {
+            settingsDataStore.setHypoSosLastAttempt(attempt)
+        }
     }
 
     private suspend fun trendSnapshot(
@@ -345,6 +407,7 @@ class HypoSosManager @Inject constructor(
     companion object {
         const val ACTION_TIMEOUT = "com.omb9.glucosehero.action.HYPO_SOS_TIMEOUT"
         const val ACTION_DISMISS = "com.omb9.glucosehero.action.HYPO_SOS_DISMISS"
+        const val ACTION_MANUAL_SEND = "com.omb9.glucosehero.action.HYPO_SOS_MANUAL_SEND"
         private const val TAG = "HypoSosManager"
         private const val REQUEST_TIMEOUT = 4301
         const val DISMISS_COOLDOWN_MILLIS: Long = 30L * 60_000L

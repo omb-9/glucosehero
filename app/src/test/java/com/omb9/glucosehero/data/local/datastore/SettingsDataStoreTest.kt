@@ -160,6 +160,41 @@ class SettingsDataStoreTest {
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun hypoSosLastAttemptRoundTripsWithRecipients() = runTest {
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val store = createStore(scope)
+
+        assertEquals(null, store.hypoSosLastAttempt.first())
+        store.setHypoSosLastAttempt(
+            com.omb9.glucosehero.crisis.SosLastAttempt(
+                atMillis = 1_700_000_000_000L,
+                kind = com.omb9.glucosehero.crisis.SosLastAttemptKind.SUPPRESSED.stored,
+                nextAllowedAtMillis = 1_700_000_900_000L,
+                recipients = listOf(
+                    com.omb9.glucosehero.crisis.SosAttemptRecipient("Alex", "SENT"),
+                ),
+            ),
+        )
+        testScheduler.advanceUntilIdle()
+        val attempt = store.hypoSosLastAttempt.first()
+        assertEquals(com.omb9.glucosehero.crisis.SosLastAttemptKind.SUPPRESSED.stored, attempt?.kind)
+        assertEquals(1_700_000_900_000L, attempt?.nextAllowedAtMillis)
+        assertEquals("Alex", attempt?.recipients?.single()?.label)
+
+        store.setHypoSosManualPendingJson(
+            """{"startedAtMillis":1,"timeoutAtMillis":2,"glucoseMgdl":40.0,"velocityMgdlPerMin":-1.0,"trendLabel":"falling"}""",
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals(40.0, store.hypoSosManualPending.first()?.glucoseMgdl)
+        store.setHypoSosManualPendingJson(null)
+        testScheduler.advanceUntilIdle()
+        assertEquals(null, store.hypoSosManualPending.first())
+
+        scope.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun createStore(scope: CoroutineScope): SettingsDataStore {
         val settingsFile = tempFolder.newFile("settings-${scope.hashCode()}.preferences_pb")
         val runtimeFile = tempFolder.newFile("runtime-${scope.hashCode()}.preferences_pb")

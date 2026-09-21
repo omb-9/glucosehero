@@ -125,6 +125,42 @@ class HypoSosNotifier @Inject constructor(
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        NotificationManagerCompat.from(context).notify(RESULT_ID, notification)
+    }
+
+    /**
+     * Cooldown blocked a second automatic SOS. Distinct from
+     * [notifyDispatchResult] success copy. Uses the same high-importance
+     * channel. Still POST_NOTIFICATIONS-gated; the last-attempt row on
+     * Emergency SOS remains the durable record.
+     */
+    @SuppressLint("MissingPermission")
+    fun notifyDispatchSuppressed(nextAllowedAtMillis: Long, use24Hour: Boolean) {
+        if (!canNotify()) return
+        val whenText = Formatters.time(nextAllowedAtMillis, use24Hour)
+        val body = context.getString(R.string.notif_hypo_sos_suppressed_body, whenText)
+        val sendAnyway = PendingIntent.getBroadcast(
+            context,
+            REQUEST_MANUAL_SEND,
+            Intent(context, HypoSosAlarmReceiver::class.java).apply {
+                action = HypoSosManager.ACTION_MANUAL_SEND
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_glucosehero)
+            .setContentTitle(context.getString(R.string.notif_hypo_sos_suppressed_title))
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .addAction(
+                0,
+                context.getString(R.string.notif_hypo_sos_send_anyway),
+                sendAnyway,
+            )
             .build()
         NotificationManagerCompat.from(context).notify(RESULT_ID, notification)
     }
@@ -142,5 +178,6 @@ class HypoSosNotifier @Inject constructor(
         private const val RESULT_ID = 4311
         private const val REQUEST_PROMPT = 4312
         private const val REQUEST_DISMISS = 4313
+        private const val REQUEST_MANUAL_SEND = 4314
     }
 }

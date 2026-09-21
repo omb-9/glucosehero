@@ -1,6 +1,7 @@
 package com.omb9.glucosehero.crisis
 
 import android.Manifest
+import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -41,6 +43,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.omb9.glucosehero.R
 import com.omb9.glucosehero.util.CrisisDetector
+import com.omb9.glucosehero.util.Formatters
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -135,6 +138,21 @@ fun EmergencySosSettingsScreen(
             )
             Spacer(Modifier.height(16.dp))
             Text(
+                text = stringResource(R.string.emergency_sos_last_attempt_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = lastAttemptLabel(
+                    LocalContext.current,
+                    state.lastAttempt,
+                    state.use24HourTime,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
                 text = stringResource(R.string.emergency_sos_caregivers),
                 style = MaterialTheme.typography.titleMedium,
             )
@@ -204,4 +222,49 @@ fun EmergencySosSettingsScreen(
             }
         }
     }
+}
+
+internal fun lastAttemptLabel(
+    context: Context,
+    attempt: SosLastAttempt?,
+    use24Hour: Boolean,
+): String {
+    if (attempt == null) return context.getString(R.string.emergency_sos_last_attempt_none)
+    val at = Formatters.time(attempt.atMillis, use24Hour)
+    val kind = SosLastAttemptKind.entries.firstOrNull { it.stored == attempt.kind }
+    val summary = when (kind) {
+        SosLastAttemptKind.SENT ->
+            context.getString(R.string.emergency_sos_last_attempt_sent, at)
+        SosLastAttemptKind.HANDED_OFF ->
+            context.getString(R.string.emergency_sos_last_attempt_handed_off, at)
+        SosLastAttemptKind.SUPPRESSED -> {
+            val next = attempt.nextAllowedAtMillis?.let { Formatters.time(it, use24Hour) } ?: at
+            context.getString(R.string.emergency_sos_last_attempt_suppressed, at, next)
+        }
+        SosLastAttemptKind.NO_SERVICE ->
+            context.getString(R.string.emergency_sos_last_attempt_no_service, at)
+        SosLastAttemptKind.RADIO_OFF ->
+            context.getString(R.string.emergency_sos_last_attempt_radio_off, at)
+        SosLastAttemptKind.NO_CONTACTS ->
+            context.getString(R.string.emergency_sos_last_attempt_no_contacts, at)
+        SosLastAttemptKind.MIXED ->
+            context.getString(R.string.emergency_sos_last_attempt_mixed, at)
+        SosLastAttemptKind.FAILED, null ->
+            context.getString(R.string.emergency_sos_last_attempt_failed, at)
+    }
+    if (attempt.recipients.isEmpty()) return summary
+    val details = attempt.recipients.joinToString("\n") { recipient ->
+        val status = when (recipient.status) {
+            SmsSendStatus.SENT.name -> context.getString(R.string.emergency_sos_recipient_sent)
+            SmsSendStatus.HANDED_TO_MESSAGING_APP.name ->
+                context.getString(R.string.emergency_sos_recipient_handed_off)
+            SmsSendStatus.NO_SERVICE.name ->
+                context.getString(R.string.emergency_sos_recipient_no_service)
+            SmsSendStatus.RADIO_OFF.name ->
+                context.getString(R.string.emergency_sos_recipient_radio_off)
+            else -> context.getString(R.string.emergency_sos_recipient_failed)
+        }
+        context.getString(R.string.emergency_sos_recipient_line, recipient.label, status)
+    }
+    return "$summary\n$details"
 }
