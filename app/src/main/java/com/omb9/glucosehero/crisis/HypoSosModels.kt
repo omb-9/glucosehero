@@ -24,3 +24,29 @@ data class GlucoseTrendSnapshot(
     val timestampMillis: Long,
     val velocityMgdlPerMin: Double,
 )
+
+/**
+ * Caregiver SOS location after age and accuracy filters. Not persisted on
+ * [HypoSosPending]; composed at dispatch so Task 3 can print age without a
+ * datastore upgrade path.
+ */
+data class SosLocationFix(
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyMeters: Float,
+    val timeMillis: Long,
+) {
+    fun ageMillis(nowMillis: Long): Long = nowMillis - timeMillis
+}
+
+/**
+ * Raw platform candidate before SOS age/accuracy filters. Android types stay
+ * in [AndroidSosLocationSource]; tests construct this directly.
+ */
+data class SosLocationCandidate(
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyMeters: Float?,
+    val timeMillis: Long,
+    val hasAccuracy: Boolean,
+)
