@@ -11,9 +11,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Non-exported receiver for the app's own SOS timeout and dismiss
- * PendingIntents. External senders (notably arbitrary installed apps) must
- * not be able to cancel a live severe-hypo countdown, so this receiver has no
+ * Non-exported receiver for the app's own SOS timeout, dismiss, and
+ * user-initiated manual-send PendingIntents. External senders (notably
+ * arbitrary installed apps) must not be able to cancel a live severe-hypo
+ * countdown or trigger a caregiver message, so this receiver has no
  * intent-filter and is not exported.
  */
 @AndroidEntryPoint
@@ -28,6 +29,7 @@ class HypoSosAlarmReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     HypoSosManager.ACTION_TIMEOUT -> manager.onTimeout()
                     HypoSosManager.ACTION_DISMISS -> manager.dismissPrompt()
+                    HypoSosManager.ACTION_MANUAL_SEND -> manager.onManualSend()
                 }
             } finally {
                 pending.finish()
