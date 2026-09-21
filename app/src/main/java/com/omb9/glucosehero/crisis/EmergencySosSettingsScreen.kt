@@ -41,6 +41,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.omb9.glucosehero.R
 import com.omb9.glucosehero.util.CrisisDetector
+import com.omb9.glucosehero.util.Formatters
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -135,6 +136,17 @@ fun EmergencySosSettingsScreen(
             )
             Spacer(Modifier.height(16.dp))
             Text(
+                text = stringResource(R.string.emergency_sos_last_attempt_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = lastAttemptLabel(state.lastAttempt, state.use24HourTime),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
                 text = stringResource(R.string.emergency_sos_caregivers),
                 style = MaterialTheme.typography.titleMedium,
             )
@@ -203,5 +215,33 @@ fun EmergencySosSettingsScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun lastAttemptLabel(attempt: SosLastAttempt?, use24Hour: Boolean): String {
+    if (attempt == null) return stringResource(R.string.emergency_sos_last_attempt_none)
+    val at = Formatters.time(attempt.atMillis, use24Hour)
+    return when (attempt.kind) {
+        SosLastAttemptKind.SENT.stored ->
+            stringResource(R.string.emergency_sos_last_attempt_sent, at)
+        SosLastAttemptKind.HANDED_OFF.stored ->
+            stringResource(R.string.emergency_sos_last_attempt_handed_off, at)
+        SosLastAttemptKind.NOT_DELIVERABLE.stored ->
+            stringResource(R.string.emergency_sos_last_attempt_not_deliverable, at)
+        SosLastAttemptKind.SUPPRESSED.stored -> {
+            val next = attempt.nextAllowedAtMillis?.let { Formatters.time(it, use24Hour) } ?: at
+            stringResource(R.string.emergency_sos_last_attempt_suppressed, at, next)
+        }
+        SosLastAttemptKind.NO_SERVICE.stored ->
+            stringResource(R.string.emergency_sos_last_attempt_no_service, at)
+        SosLastAttemptKind.RADIO_OFF.stored ->
+            stringResource(R.string.emergency_sos_last_attempt_radio_off, at)
+        SosLastAttemptKind.NO_CONTACTS.stored ->
+            stringResource(R.string.emergency_sos_last_attempt_no_contacts, at)
+        SosLastAttemptKind.MIXED.stored ->
+            stringResource(R.string.emergency_sos_last_attempt_mixed, at)
+        else ->
+            stringResource(R.string.emergency_sos_last_attempt_failed, at)
     }
 }

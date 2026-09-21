@@ -33,6 +33,7 @@ import com.omb9.glucosehero.domain.model.ReasoningEffort
 import com.omb9.glucosehero.domain.model.ThemeMode
 import com.omb9.glucosehero.crisis.CaregiverContact
 import com.omb9.glucosehero.crisis.HypoSosPending
+import com.omb9.glucosehero.crisis.SosLastAttempt
 import com.omb9.glucosehero.domain.model.UserProfile
 import com.omb9.glucosehero.domain.model.UserSettings
 import com.omb9.glucosehero.util.AiQuota
@@ -174,6 +175,7 @@ class SettingsDataStore @Inject constructor(
         val HYPO_SOS_PENDING_JSON = stringPreferencesKey("hypo_sos_pending_json")
         val HYPO_SOS_LAST_DISMISS = longPreferencesKey("hypo_sos_last_dismiss")
         val HYPO_SOS_LAST_SENT = longPreferencesKey("hypo_sos_last_sent")
+        val HYPO_SOS_LAST_ATTEMPT_JSON = stringPreferencesKey("hypo_sos_last_attempt_json")
         val CAREGIVER_CONTACTS_JSON = stringPreferencesKey("caregiver_contacts_json")
         val CLINICAL_TEST_SESSION_JSON = stringPreferencesKey("clinical_test_session_json")
     }
@@ -489,6 +491,12 @@ class SettingsDataStore @Inject constructor(
 
     val hypoSosLastSentMillis: Flow<Long?> = runtimeData.map { p ->
         runCatching { p[Keys.HYPO_SOS_LAST_SENT] }.getOrNull()
+    }.distinctUntilChanged()
+
+    val hypoSosLastAttempt: Flow<SosLastAttempt?> = runtimeData.map { p ->
+        val raw = runCatching { p[Keys.HYPO_SOS_LAST_ATTEMPT_JSON] }.getOrNull()
+        if (raw.isNullOrBlank()) null
+        else runCatching { AppJson.decodeFromString<SosLastAttempt>(raw) }.getOrNull()
     }.distinctUntilChanged()
 
     val caregiverContacts: Flow<List<CaregiverContact>> = safeData.map { p ->
@@ -945,6 +953,11 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setHypoSosLastSentMillis(timestamp: Long) =
         editRuntime { it[Keys.HYPO_SOS_LAST_SENT] = timestamp }
+
+    suspend fun setHypoSosLastAttempt(attempt: SosLastAttempt?) = editRuntime {
+        if (attempt == null) it.remove(Keys.HYPO_SOS_LAST_ATTEMPT_JSON)
+        else it[Keys.HYPO_SOS_LAST_ATTEMPT_JSON] = AppJson.encodeToString(attempt)
+    }
 
     suspend fun caregiverContactsSnapshot(): List<CaregiverContact> =
         caregiverContacts.first()

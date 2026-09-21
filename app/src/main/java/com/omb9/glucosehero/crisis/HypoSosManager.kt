@@ -10,8 +10,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
 import com.omb9.glucosehero.data.local.datastore.SettingsDataStore
 import com.omb9.glucosehero.data.local.db.EntryDao
 import com.omb9.glucosehero.domain.model.GlucosePointRow
@@ -165,11 +163,11 @@ class HypoSosManager @Inject constructor(
     /**
      * True when [launchPromptUi] should open [HypoSosPromptActivity] because
      * Android will not deliver the notification full-screen intent.
+     * Uses [SosProcessState.isStarted] so prompt launch and SMS handoff
+     * share the same background-activity signal.
      */
     private fun shouldLaunchPromptUiDirectly(): Boolean {
-        val appForegrounded = ProcessLifecycleOwner.get().lifecycle.currentState
-            .isAtLeast(Lifecycle.State.STARTED)
-        if (!appForegrounded) return false
+        if (!SosProcessState.isStarted()) return false
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         return keyguard?.isKeyguardLocked != true
     }
@@ -181,15 +179,34 @@ class HypoSosManager @Inject constructor(
     }
 
     private suspend fun dispatchLocked(pending: HypoSosPending) {
-        val lastSent = settingsDataStore.hypoSosLastSentMillis.first() ?: 0L
-        if (System.currentTimeMillis() - lastSent < DISPATCH_COOLDOWN_MILLIS) {
+        val nowMillis = System.currentTimeMillis()
+        val lastSent = settingsDataStore.hypoSosLastSentMillis.first()
+        var nextAllowedAt: Long? = null
+        if (notifyCooldownIfSuppressed(
+                nowMillis = nowMillis,
+                lastSentMillis = lastSent,
+                cooldownMillis = DISPATCH_COOLDOWN_MILLIS,
+                notify = { nextAllowedAt = it },
+            )
+        ) {
+            val nextAllowed = nextAllowedAt ?: ((lastSent ?: 0L) + DISPATCH_COOLDOWN_MILLIS)
+            val use24 = settingsDataStore.settings.first().use24HourTime
+            settingsDataStore.setHypoSosLastAttempt(
+                SosLastAttempt(
+                    atMillis = nowMillis,
+                    kind = SosLastAttemptKind.SUPPRESSED.stored,
+                    nextAllowedAtMillis = nextAllowed,
+                ),
+            )
             cancelLocked()
+            notifier.notifyDispatchSuppressed(nextAllowed, use24)
+            stopService()
             return
         }
         val contacts = settingsDataStore.caregiverContacts.first()
             .filter { it.phone.isNotBlank() }
         val location = resolveDispatchLocation()
-        val nowMillis = Instant.now().toEpochMilli()
+        val messageNowMillis = Instant.now().toEpochMilli()
         val unit = settingsDataStore.settings.first().unit
         val patientName = settingsDataStore.profileSnapshot().name
         val body = formatSosMessage(
@@ -198,7 +215,7 @@ class HypoSosManager @Inject constructor(
             location = location,
             unit = unit,
             patientName = patientName,
-            nowMillis = nowMillis,
+            nowMillis = messageNowMillis,
             copy = SosSmsCopy.fromResources(context),
         )
         val hasSms = hasSmsPermission()
@@ -209,7 +226,9 @@ class HypoSosManager @Inject constructor(
                 status = status,
             )
         }
-        settingsDataStore.setHypoSosLastSentMillis(System.currentTimeMillis())
+        val finishedAt = System.currentTimeMillis()
+        settingsDataStore.setHypoSosLastSentMillis(finishedAt)
+        settingsDataStore.setHypoSosLastAttempt(lastAttemptFromDispatch(finishedAt, results))
         cancelLocked()
         notifier.notifyDispatchResult(results)
         stopService()

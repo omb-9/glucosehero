@@ -18,8 +18,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * treating a non-throwing [SmsManager.sendTextMessage] as success.
  *
  * Without [android.Manifest.permission.SEND_SMS], the honest path is
- * [Intent.ACTION_SENDTO]: the message is handed to the user's messaging app,
- * not confirmed on the radio.
+ * [Intent.ACTION_SENDTO] only when [SosProcessState.isStarted]: Android 10+
+ * drops background [Context.startActivity] without throwing, so a
+ * non-throwing launch is not proof the composer opened.
  */
 @Singleton
 class HypoSosSmsSender @Inject constructor(
@@ -32,16 +33,15 @@ class HypoSosSmsSender @Inject constructor(
         phone: String,
         body: String,
         hasSmsPermission: Boolean,
+        processStarted: Boolean = SosProcessState.isStarted(),
     ): SmsSendStatus {
         val normalized = phone.filter { it.isDigit() || it == '+' }
         if (normalized.isBlank()) return SmsSendStatus.FAILED
         return if (hasSmsPermission) {
             sendViaRadio(normalized, body)
         } else {
-            if (handToMessagingApp(normalized, body)) {
-                SmsSendStatus.HANDED_TO_MESSAGING_APP
-            } else {
-                SmsSendStatus.FAILED
+            dispatchWithoutSmsPermission(processStarted) {
+                handToMessagingApp(normalized, body)
             }
         }
     }
@@ -77,7 +77,7 @@ class HypoSosSmsSender @Inject constructor(
             val codes = withTimeoutOrNull(SENT_TIMEOUT_MS) {
                 deferreds.map { it.await() }
             }
-            if (codes == null) SmsSendStatus.FAILED else HypoSosSmsResult.combinePartCodes(codes)
+            statusFromMultipartWait(codes)
         } catch (_: Exception) {
             SmsSendStatus.FAILED
         } finally {

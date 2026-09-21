@@ -30,6 +30,8 @@ data class EmergencySosUiState(
     val hasSmsPermission: Boolean = false,
     val hasLocationPermission: Boolean = false,
     val hasNotificationPermission: Boolean = true,
+    val lastAttempt: SosLastAttempt? = null,
+    val use24HourTime: Boolean = false,
 )
 
 @HiltViewModel
@@ -45,16 +47,28 @@ class EmergencySosViewModel @Inject constructor(
     private val drafts = combine(_draftName, _draftPhone) { name, phone -> name to phone }
 
     val uiState: StateFlow<EmergencySosUiState> = combine(
-        settingsDataStore.hypoSosEnabled,
-        settingsDataStore.hypoSosTimeoutMinutes,
-        settingsDataStore.caregiverContacts,
+        combine(
+            settingsDataStore.hypoSosEnabled,
+            settingsDataStore.hypoSosTimeoutMinutes,
+            settingsDataStore.caregiverContacts,
+            settingsDataStore.hypoSosLastAttempt,
+            settingsDataStore.settings,
+        ) { enabled, timeout, caregivers, lastAttempt, settings ->
+            SosSettingsCore(
+                enabled = enabled,
+                timeoutMinutes = timeout,
+                caregivers = caregivers,
+                lastAttempt = lastAttempt,
+                use24HourTime = settings.use24HourTime,
+            )
+        },
         drafts,
         _permTick,
-    ) { enabled, timeout, caregivers, draft, _ ->
+    ) { core, draft, _ ->
         EmergencySosUiState(
-            enabled = enabled,
-            timeoutMinutes = timeout,
-            caregivers = caregivers,
+            enabled = core.enabled,
+            timeoutMinutes = core.timeoutMinutes,
+            caregivers = core.caregivers,
             draftName = draft.first,
             draftPhone = draft.second,
             hasSmsPermission = hasPermission(Manifest.permission.SEND_SMS),
@@ -65,6 +79,8 @@ class EmergencySosViewModel @Inject constructor(
             } else {
                 true
             },
+            lastAttempt = core.lastAttempt,
+            use24HourTime = core.use24HourTime,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EmergencySosUiState())
 
@@ -116,3 +132,11 @@ class EmergencySosViewModel @Inject constructor(
     private fun hasPermission(permission: String): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 }
+
+private data class SosSettingsCore(
+    val enabled: Boolean,
+    val timeoutMinutes: Int,
+    val caregivers: List<CaregiverContact>,
+    val lastAttempt: SosLastAttempt?,
+    val use24HourTime: Boolean,
+)
