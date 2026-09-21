@@ -89,6 +89,16 @@
     <string name="hypo_sos_prompt_footer">If you do not respond, GlucoseHero will text your caregivers with this reading, trend, and location.</string>
     <string name="hypo_sos_banner_title">Severe low glucose SOS armed</string>
     <string name="hypo_sos_banner_action">I\'m OK, cancel SOS</string>
+    <string name="hypo_sos_sms">GlucoseHero SOS: %1$s has severe low glucose %2$s %3$s, %4$s. Automated alert from GlucoseHero; they may need help now. Call them, and call emergency services if no answer. %5$s</string>
+    <string name="hypo_sos_sms_name_fallback">Someone</string>
+    <string name="hypo_sos_trend_falling_fast">falling fast</string>
+    <string name="hypo_sos_trend_falling">falling</string>
+    <string name="hypo_sos_trend_rising">rising</string>
+    <string name="hypo_sos_trend_steady">steady</string>
+    <string name="hypo_sos_location_unavailable">location unavailable</string>
+    <string name="hypo_sos_location_with_age">%1$s (%2$s)</string>
+    <string name="hypo_sos_location_age_minutes">%1$d min ago</string>
+    <string name="hypo_sos_location_age_just_now">just now</string>
 
     <string name="agp_export_pdf">Ambulatory Glucose Profile (PDF)</string>
     <string name="agp_export_csv">Glucose log (CSV)</string>

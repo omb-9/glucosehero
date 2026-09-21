@@ -147,7 +147,7 @@ class HypoSosManager @Inject constructor(
             timeoutAtMillis = now.toEpochMilli() + timeoutMinutes * 60_000L,
             glucoseMgdl = trend.glucoseMgdl,
             velocityMgdlPerMin = trend.velocityMgdlPerMin,
-            trendLabel = trendLabel(trend.velocityMgdlPerMin),
+            trendLabel = SosTrendKey.fromVelocity(trend.velocityMgdlPerMin).stored,
         )
         settingsDataStore.setHypoSosPendingJson(AppJson.encodeToString(pending))
         _pending.value = pending
@@ -189,7 +189,18 @@ class HypoSosManager @Inject constructor(
         val contacts = settingsDataStore.caregiverContacts.first()
             .filter { it.phone.isNotBlank() }
         val location = resolveDispatchLocation()
-        val body = formatSosMessage(pending, location)
+        val nowMillis = Instant.now().toEpochMilli()
+        val unit = settingsDataStore.settings.first().unit
+        val patientName = settingsDataStore.profileSnapshot().name
+        val body = formatSosMessage(
+            glucoseMgdl = pending.glucoseMgdl,
+            velocityMgdlPerMin = pending.velocityMgdlPerMin,
+            location = location,
+            unit = unit,
+            patientName = patientName,
+            nowMillis = nowMillis,
+            copy = SosSmsCopy.fromResources(context),
+        )
         val hasSms = hasSmsPermission()
         val results = contacts.map { contact ->
             val status = smsSender.dispatch(contact.phone, body, hasSms)
@@ -299,8 +310,8 @@ class HypoSosManager @Inject constructor(
      * runs after the countdown has already expired, so it cannot extend
      * the user's dismiss window ([CrisisDetector.MIN_SOS_TIMEOUT_MINUTES]
      * is 5 minutes). Last-known fixes that fail age or accuracy filters
-     * are dropped; the SMS then says location unavailable instead of
-     * embedding a stale maps link.
+     * are dropped; the SMS then uses the location-unavailable string
+     * resource instead of embedding a stale maps link.
      *
      * API 30+: [android.location.LocationManager.getCurrentLocation]. API 26-29:
      * one-shot [android.location.LocationManager.requestLocationUpdates] with
@@ -337,13 +348,6 @@ class HypoSosManager @Inject constructor(
         ContextCompat.checkSelfPermission(
             context, Manifest.permission.SEND_SMS,
         ) == PackageManager.PERMISSION_GRANTED
-
-    private fun trendLabel(velocity: Double): String = when {
-        velocity < -0.5 -> "falling fast"
-        velocity < -0.15 -> "falling"
-        velocity > 0.15 -> "rising"
-        else -> "steady"
-    }
 
     /**
      * Instrumentation: persist a pending SOS and schedule the AlarmManager
