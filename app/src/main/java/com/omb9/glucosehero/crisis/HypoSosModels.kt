@@ -16,6 +16,11 @@ data class HypoSosPending(
     val timeoutAtMillis: Long,
     val glucoseMgdl: Double,
     val velocityMgdlPerMin: Double,
+    /**
+     * Stable stored key: `falling fast`, `falling`, `rising`, or `steady`.
+     * English values are kept so JSON from older builds still decodes.
+     * Caregiver SMS resolves this via string resources from velocity.
+     */
     val trendLabel: String,
 )
 

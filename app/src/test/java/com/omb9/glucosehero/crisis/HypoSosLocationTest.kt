@@ -98,19 +98,27 @@ class HypoSosLocationTest {
     @Test
     fun noCandidatesYieldsUnavailableNotMapsLink() {
         assertNull(selectSosLocation(emptyList(), nowMs))
-        val body = formatSosMessage(samplePending(), location = null)
-        assertTrue(body.contains("location unavailable"))
+        val copy = defaultSosSmsCopy()
+        val body = formatSosMessage(
+            glucoseMgdl = 40.0,
+            velocityMgdlPerMin = -1.0,
+            location = null,
+            unit = com.omb9.glucosehero.domain.model.GlucoseUnit.MGDL,
+            patientName = "Alex",
+            nowMillis = nowMs,
+            copy = copy,
+        )
+        assertTrue(body.contains(copy.locationUnavailable))
         assertFalse(body.contains("maps.google.com"))
     }
 
     @Test
     fun usableFixEmbedsMapsLink() {
         val fix = SosLocationFix(40.0, -74.0, 10f, nowMs)
-        val clause = sosLocationClause(fix)
+        val clause = formatSosLocationClause(fix, nowMs, defaultSosSmsCopy())
         assertTrue(clause.contains("maps.google.com"))
         assertTrue(clause.contains("40.0"))
-        val body = formatSosMessage(samplePending(), fix)
-        assertFalse(body.contains("location unavailable"))
+        assertFalse(clause.contains(defaultSosSmsCopy().locationUnavailable))
     }
 
     @Test
@@ -164,7 +172,9 @@ class HypoSosLocationTest {
         }
         val fix = resolveSosLocation(hanging, nowMs, timeoutMillis = 5_000L)
         assertNull(fix)
-        assertFalse(sosLocationClause(fix).contains("maps.google.com"))
+        assertFalse(
+            formatSosLocationClause(null, nowMs, defaultSosSmsCopy()).contains("maps.google.com"),
+        )
     }
 
     @Test
@@ -184,13 +194,5 @@ class HypoSosLocationTest {
         accuracyMeters = accuracyM,
         timeMillis = nowMs - ageMs,
         hasAccuracy = true,
-    )
-
-    private fun samplePending() = HypoSosPending(
-        startedAtMillis = nowMs,
-        timeoutAtMillis = nowMs + 5 * 60_000L,
-        glucoseMgdl = 40.0,
-        velocityMgdlPerMin = -1.0,
-        trendLabel = "falling",
     )
 }

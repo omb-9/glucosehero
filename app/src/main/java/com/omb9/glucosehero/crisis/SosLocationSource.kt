@@ -205,18 +205,3 @@ internal suspend fun resolveSosLocation(
         nowMillis = nowMillis,
     )
 }
-
-/**
- * Map-link clause for the caregiver SMS. Null means no usable fix; never
- * embed a rejected last-known. Age text and localization are Task 3.
- */
-internal fun sosLocationClause(location: SosLocationFix?): String =
-    if (location != null) {
-        "https://maps.google.com/?q=${location.latitude},${location.longitude}"
-    } else {
-        "location unavailable"
-    }
-
-internal fun formatSosMessage(pending: HypoSosPending, location: SosLocationFix?): String =
-    "GlucoseHero SOS: severe low glucose ${pending.glucoseMgdl.toInt()} mg/dL, " +
-        "trend ${pending.trendLabel}. ${sosLocationClause(location)}"
