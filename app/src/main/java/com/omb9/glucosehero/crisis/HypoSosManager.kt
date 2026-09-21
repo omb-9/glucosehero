@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.omb9.glucosehero.data.local.datastore.SettingsDataStore
 import com.omb9.glucosehero.data.local.db.EntryDao
+import com.omb9.glucosehero.domain.model.GlucosePointRow
 import com.omb9.glucosehero.forecast.GlucoseForecastEngine
 import com.omb9.glucosehero.forecast.GlucoseForecastInput
 import com.omb9.glucosehero.util.AppJson
@@ -60,21 +61,53 @@ class HypoSosManager @Inject constructor(
         _pending.value = settingsDataStore.hypoSosPending.first()
     }
 
+    /**
+     * Re-evaluate the newest glucose rows for SOS arming or recovery cancel.
+     *
+     * Recovery cancel is allowed even when the newest row is older than
+     * [CrisisDetector.SOS_READING_MAX_AGE_MILLIS]. Arming requires a fresh
+     * severe reading plus confirmation: two fresh severe rows, or one fresh
+     * severe row whose [trendSnapshot] velocity is not rising. Age arithmetic
+     * uses [now] so tests can control the clock.
+     */
     suspend fun evaluateLatest(now: Instant = Instant.now()) {
         if (!settingsDataStore.hypoSosEnabled.first()) return
-        val latest = entryDao.latestGlucoseReading() ?: return
+        val recent = entryDao.recentGlucoseReadings(SOS_CONFIRMATION_READING_LIMIT)
+        val latest = recent.firstOrNull() ?: return
+        val previous = recent.getOrNull(1)
         val trend = trendSnapshot(latest.glucoseMgdl, latest.timestamp, now)
         mutex.withLock {
             val current = settingsDataStore.hypoSosPending.first()
-            if (current != null) {
-                if (CrisisDetector.isHypoRecovered(latest.glucoseMgdl)) {
-                    cancelLocked()
+            val nowMillis = now.toEpochMilli()
+            val decision = decideEvaluateLatest(
+                latest = latest,
+                previous = previous,
+                hasPendingSos = current != null,
+                velocityMgdlPerMin = trend.velocityMgdlPerMin,
+                nowMillis = nowMillis,
+                inPostDismissCooldown = inPostDismissCooldown(nowMillis),
+            )
+            when (decision) {
+                HypoSosEvaluateDecision.ARM -> startCountdownLocked(trend, now)
+                HypoSosEvaluateDecision.CANCEL_RECOVERY -> cancelLocked()
+                HypoSosEvaluateDecision.SKIP_STALE -> {
+                    val ageMs = nowMillis - latest.timestamp
+                    Log.w(
+                        TAG,
+                        "Skipping SOS arm: latest glucose reading is stale " +
+                            "(ageMs=$ageMs, maxAgeMs=${CrisisDetector.SOS_READING_MAX_AGE_MILLIS})",
+                    )
                 }
-                return
+                HypoSosEvaluateDecision.SKIP_UNCONFIRMED -> {
+                    Log.w(
+                        TAG,
+                        "Skipping SOS arm: severe reading not confirmed by a second " +
+                            "fresh low or a non-rising velocity " +
+                            "(velocityMgdlPerMin=${trend.velocityMgdlPerMin})",
+                    )
+                }
+                HypoSosEvaluateDecision.NONE -> Unit
             }
-            if (!CrisisDetector.isSevereHypoglycemia(latest.glucoseMgdl)) return
-            if (inPostDismissCooldown(now.toEpochMilli())) return
-            startCountdownLocked(trend, now)
         }
     }
 
@@ -349,6 +382,7 @@ class HypoSosManager @Inject constructor(
         private const val REQUEST_TIMEOUT = 4301
         const val DISMISS_COOLDOWN_MILLIS: Long = 30L * 60_000L
         const val DISPATCH_COOLDOWN_MILLIS: Long = 15L * 60_000L
+        private const val SOS_CONFIRMATION_READING_LIMIT: Int = 2
 
         /**
          * Instrumentation-only. Null in production. Lets tests observe
@@ -384,6 +418,57 @@ class HypoSosManager @Inject constructor(
         const val UNUSED_SOS_FORECAST_CIR_RATIO: Double = 10.0
         const val UNUSED_SOS_FORECAST_ISF_MGDL: Double = 50.0
     }
+}
+
+/** Outcome of [decideEvaluateLatest], used by [HypoSosManager.evaluateLatest]. */
+internal enum class HypoSosEvaluateDecision {
+    NONE,
+    ARM,
+    CANCEL_RECOVERY,
+    SKIP_STALE,
+    SKIP_UNCONFIRMED,
+}
+
+/**
+ * Pure SOS evaluate decision. [HypoSosManager.evaluateLatest] applies this
+ * after loading rows and the trend snapshot so unit tests can cover
+ * freshness and confirmation without Android.
+ *
+ * Recovery cancel is not freshness-gated. Arming is: the newest row must be
+ * fresh and severe, then either the previous row is also a fresh severe low,
+ * or [velocityMgdlPerMin] is finite and not rising (`<= 0`).
+ */
+internal fun decideEvaluateLatest(
+    latest: GlucosePointRow?,
+    previous: GlucosePointRow?,
+    hasPendingSos: Boolean,
+    velocityMgdlPerMin: Double,
+    nowMillis: Long,
+    inPostDismissCooldown: Boolean,
+): HypoSosEvaluateDecision {
+    if (latest == null) return HypoSosEvaluateDecision.NONE
+    if (hasPendingSos) {
+        return if (CrisisDetector.isHypoRecovered(latest.glucoseMgdl)) {
+            HypoSosEvaluateDecision.CANCEL_RECOVERY
+        } else {
+            HypoSosEvaluateDecision.NONE
+        }
+    }
+    if (!CrisisDetector.isSevereHypoglycemia(latest.glucoseMgdl)) {
+        return HypoSosEvaluateDecision.NONE
+    }
+    if (!CrisisDetector.isSosReadingFresh(latest.timestamp, nowMillis)) {
+        return HypoSosEvaluateDecision.SKIP_STALE
+    }
+    val previousConfirms = previous != null &&
+        CrisisDetector.isSosReadingFresh(previous.timestamp, nowMillis) &&
+        CrisisDetector.isSevereHypoglycemia(previous.glucoseMgdl)
+    val trendConfirms = velocityMgdlPerMin.isFinite() && velocityMgdlPerMin <= 0.0
+    if (!previousConfirms && !trendConfirms) {
+        return HypoSosEvaluateDecision.SKIP_UNCONFIRMED
+    }
+    if (inPostDismissCooldown) return HypoSosEvaluateDecision.NONE
+    return HypoSosEvaluateDecision.ARM
 }
 
 @EntryPoint

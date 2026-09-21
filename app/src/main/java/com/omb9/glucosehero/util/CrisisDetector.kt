@@ -10,7 +10,8 @@ package com.omb9.glucosehero.util
  * sent to the AI. Omit the matching free-text field rather than forwarding it.
  *
  * Severe hypo uses the ADA Level 2 threshold of 54 mg/dL. SOS dispatch lives
- * in `com.omb9.glucosehero.crisis`; this object only classifies readings.
+ * in `com.omb9.glucosehero.crisis`; this object classifies readings and holds
+ * the SOS freshness / timeout constants used to decide whether to arm.
  */
 object CrisisDetector {
 
@@ -19,6 +20,13 @@ object CrisisDetector {
 
     /** Recovery threshold used to auto-cancel a pending SOS, canonical mg/dL. */
     const val HYPO_RECOVERY_MGDL: Double = 70.0
+
+    /**
+     * Newest glucose row must be no older than this to *arm* a caregiver SOS.
+     * Inclusive: age equal to this value is still fresh. Recovery cancel is
+     * not gated by this window.
+     */
+    const val SOS_READING_MAX_AGE_MILLIS: Long = 15L * 60_000L
 
     /** Default caregiver-dispatch timeout if the user does not dismiss. */
     const val DEFAULT_SOS_TIMEOUT_MINUTES: Int = 5
@@ -57,6 +65,13 @@ object CrisisDetector {
         if (!glucoseMgdl.isFinite()) return false
         return glucoseMgdl >= HYPO_RECOVERY_MGDL
     }
+
+    /**
+     * True when [nowMillis] minus [readingTimestampMillis] is at most
+     * [SOS_READING_MAX_AGE_MILLIS] (inclusive at the boundary).
+     */
+    fun isSosReadingFresh(readingTimestampMillis: Long, nowMillis: Long): Boolean =
+        nowMillis - readingTimestampMillis <= SOS_READING_MAX_AGE_MILLIS
 
     fun clampSosTimeoutMinutes(minutes: Int): Int =
         minutes.coerceIn(MIN_SOS_TIMEOUT_MINUTES, MAX_SOS_TIMEOUT_MINUTES)
