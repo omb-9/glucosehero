@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +43,7 @@ import com.omb9.glucosehero.util.TagImpactCopy
 @Composable
 fun FoodImpactScreen(
     onBack: () -> Unit,
+    onOpenLearn: () -> Unit,
     viewModel: FoodImpactViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -56,6 +60,14 @@ fun FoodImpactScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Back",
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = onOpenLearn) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = "Learn library",
                             )
                         }
                     },
@@ -138,6 +150,13 @@ fun FoodImpactScreen(
                     }
                 }
 
+                item(key = "learn") {
+                    Column {
+                        Spacer(Modifier.height(24.dp))
+                        LearnLibraryCard(onClick = onOpenLearn)
+                    }
+                }
+
                 if (state.dismissed.isNotEmpty()) {
                     item(key = "dismissed") {
                         Column {
@@ -160,6 +179,44 @@ fun FoodImpactScreen(
             onFinished = { shareTarget = null },
             modifier = Modifier.align(Alignment.TopStart),
         )
+    }
+}
+
+@Composable
+private fun LearnLibraryCard(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Learn library",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = "Recipes, exercise and basics articles, available offline.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
