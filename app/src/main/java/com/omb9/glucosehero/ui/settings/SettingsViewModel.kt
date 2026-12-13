@@ -437,6 +437,10 @@ class SettingsViewModel @Inject constructor(
     fun setUnit(unit: GlucoseUnit) =
         viewModelScope.launch { settingsRepository.setUnit(unit) }
 
+    /** Shows the first-run welcome guide again on top of the app. */
+    fun showWelcomeGuideAgain() =
+        viewModelScope.launch { settingsRepository.resetOnboarding() }
+
     fun setUnitSystem(system: UnitSystem) {
         unitSystemOverride.value = system
     }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Bloodtype
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Restaurant
@@ -249,6 +250,13 @@ fun SettingsScreen(
                 subtitle = "Version ${BuildConfig.VERSION_NAME}",
                 leadingIcon = Icons.Filled.Info,
                 onClick = onAbout,
+            )
+            Spacer(Modifier.height(8.dp))
+            NavigationRow(
+                title = stringResource(R.string.settings_show_welcome_guide),
+                subtitle = stringResource(R.string.settings_show_welcome_guide_subtitle),
+                leadingIcon = Icons.Filled.Lightbulb,
+                onClick = { viewModel.showWelcomeGuideAgain() },
             )
 
             Spacer(Modifier.height(24.dp))

@@ -28,6 +28,7 @@ import com.omb9.glucosehero.domain.model.DosingProfileValidation
 import com.omb9.glucosehero.domain.model.FirstRunAction
 import com.omb9.glucosehero.domain.model.FirstRunPolicy
 import com.omb9.glucosehero.domain.model.GlucoseUnit
+import com.omb9.glucosehero.domain.model.OnboardingPolicy
 import com.omb9.glucosehero.domain.model.ProfileTarget
 import com.omb9.glucosehero.domain.model.ReasoningEffort
 import com.omb9.glucosehero.domain.model.ThemeMode
@@ -87,6 +88,7 @@ class SettingsDataStore @Inject constructor(
         val USE_24H = booleanPreferencesKey(FirstRunPolicy.USE_24H_KEY)
         val FIRST_RUN_COMPLETED = booleanPreferencesKey(FirstRunPolicy.COMPLETED_KEY)
         val FIRST_RUN_DEFAULTS_SEEDED = booleanPreferencesKey(FirstRunPolicy.DEFAULTS_SEEDED_KEY)
+        val ONBOARDING_COMPLETED = booleanPreferencesKey(FirstRunPolicy.ONBOARDING_COMPLETED_KEY)
         val TARGET_LOW = floatPreferencesKey("target_low_mgdl")
         val TARGET_HIGH = floatPreferencesKey("target_high_mgdl")
         val HERO_AI_ENABLED = booleanPreferencesKey("hero_ai_enabled")
@@ -245,6 +247,19 @@ class SettingsDataStore @Inject constructor(
      */
     val needsGlucoseUnitChoice: Flow<Boolean> = safeData.map { p ->
         p.firstRunAction(hasExistingUserData = false) == FirstRunAction.PROMPT_UNIT
+    }.distinctUntilChanged()
+
+    /**
+     * True when the first-run welcome guide should be shown. New installs see
+     * it where the unit prompt used to appear; existing installs that already
+     * finished first run never stored the flag and stay hidden. See
+     * [OnboardingPolicy].
+     */
+    val needsOnboarding: Flow<Boolean> = safeData.map { p ->
+        OnboardingPolicy.shouldShow(
+            onboardingCompleted = runCatching { p[Keys.ONBOARDING_COMPLETED] }.getOrNull(),
+            firstRunAction = p.firstRunAction(hasExistingUserData = false),
+        )
     }.distinctUntilChanged()
 
     val barcodeLookupEnabled: Flow<Boolean> = safeData.map { p ->
@@ -723,7 +738,23 @@ class SettingsDataStore @Inject constructor(
     suspend fun markFirstRunCompleted() = edit {
         it[Keys.FIRST_RUN_COMPLETED] = true
         it[Keys.FIRST_RUN_DEFAULTS_SEEDED] = true
+        it[Keys.ONBOARDING_COMPLETED] = true
     }
+
+    /**
+     * Finishes the welcome guide. Writes the confirmed unit and closes first
+     * run in the same edit, so the guide and the legacy unit prompt can never
+     * disagree.
+     */
+    suspend fun completeOnboarding(unit: GlucoseUnit) = edit {
+        it[Keys.UNIT] = unit.name
+        it[Keys.FIRST_RUN_COMPLETED] = true
+        it[Keys.FIRST_RUN_DEFAULTS_SEEDED] = true
+        it[Keys.ONBOARDING_COMPLETED] = true
+    }
+
+    /** "Show welcome guide again": an explicit false shows the guide on top of the app. */
+    suspend fun resetOnboarding() = edit { it[Keys.ONBOARDING_COMPLETED] = false }
 
     private fun Preferences.firstRunAction(hasExistingUserData: Boolean): FirstRunAction =
         FirstRunPolicy.decide(

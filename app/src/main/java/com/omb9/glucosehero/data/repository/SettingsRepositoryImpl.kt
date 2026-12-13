@@ -36,6 +36,7 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override val settings: Flow<UserSettings> = dataStore.settings
     override val needsGlucoseUnitChoice: Flow<Boolean> = dataStore.needsGlucoseUnitChoice
+    override val needsOnboarding: Flow<Boolean> = dataStore.needsOnboarding
     override val aiConfig: Flow<AiConfig> = dataStore.aiConfig
     override val profile: Flow<UserProfile> = dataStore.profile
     override val bolusSettings: Flow<BolusSettings> = dataStore.bolusSettings
@@ -61,6 +62,8 @@ class SettingsRepositoryImpl @Inject constructor(
     }
 
     override suspend fun completeFirstRun(unit: GlucoseUnit) = dataStore.completeFirstRun(unit)
+    override suspend fun completeOnboarding(unit: GlucoseUnit) = dataStore.completeOnboarding(unit)
+    override suspend fun resetOnboarding() = dataStore.resetOnboarding()
     override suspend fun setIsHeroAiEnabled(enabled: Boolean) = dataStore.setIsHeroAiEnabled(enabled)
     override suspend fun setShowAdvancedMacros(enabled: Boolean) = dataStore.setShowAdvancedMacros(enabled)
     override suspend fun setPostMealRemindersEnabled(enabled: Boolean) =

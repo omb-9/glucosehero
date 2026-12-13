@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.Flow
 interface SettingsRepository {
     val settings: Flow<UserSettings>
     val needsGlucoseUnitChoice: Flow<Boolean>
+
+    /** True while the first-run welcome guide should cover the app. */
+    val needsOnboarding: Flow<Boolean>
     val aiConfig: Flow<AiConfig>
     val profile: Flow<UserProfile>
     val bolusSettings: Flow<BolusSettings>
@@ -53,6 +56,15 @@ interface SettingsRepository {
 
     /** Persists the explicit first-run glucose unit and closes the prompt. */
     suspend fun completeFirstRun(unit: GlucoseUnit)
+
+    /**
+     * Finishes the welcome guide: persists the confirmed glucose unit, closes
+     * first run, and hides the guide until [resetOnboarding].
+     */
+    suspend fun completeOnboarding(unit: GlucoseUnit)
+
+    /** Shows the welcome guide again (Settings, "Show welcome guide again"). */
+    suspend fun resetOnboarding()
 
     suspend fun setIsHeroAiEnabled(enabled: Boolean)
     suspend fun setShowAdvancedMacros(enabled: Boolean)
