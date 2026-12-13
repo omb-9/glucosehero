@@ -21,7 +21,13 @@ object FirstRunPolicy {
     const val USE_24H_KEY = "use_24h"
     const val UNIT_KEY = "glucose_unit"
 
-    private val firstRunKeys = setOf(COMPLETED_KEY, DEFAULTS_SEEDED_KEY)
+    /**
+     * Welcome guide flag. Listed with the first-run keys so it never counts as
+     * evidence of an existing install when deciding whether to grandfather.
+     */
+    const val ONBOARDING_COMPLETED_KEY = "onboarding_completed"
+
+    private val firstRunKeys = setOf(COMPLETED_KEY, DEFAULTS_SEEDED_KEY, ONBOARDING_COMPLETED_KEY)
 
     fun decide(
         firstRunCompleted: Boolean,

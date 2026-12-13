@@ -101,4 +101,17 @@ class FirstRunPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun onboardingFlagAloneIsNotTreatedAsExistingInstall() {
+        assertEquals(
+            FirstRunAction.SEED_TIME_AND_PROMPT_UNIT,
+            FirstRunPolicy.decide(
+                firstRunCompleted = false,
+                defaultsSeeded = false,
+                preferenceKeyNames = setOf(FirstRunPolicy.ONBOARDING_COMPLETED_KEY),
+                hasExistingUserData = false,
+            ),
+        )
+    }
 }

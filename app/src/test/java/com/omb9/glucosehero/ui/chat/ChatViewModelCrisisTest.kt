@@ -236,6 +236,7 @@ private class RecordingChatRepository : ChatRepository {
 private class FakeChatSettingsRepository : SettingsRepository {
     override val settings = MutableStateFlow(UserSettings())
     override val needsGlucoseUnitChoice = MutableStateFlow(false)
+    override val needsOnboarding = MutableStateFlow(false)
     override val aiConfig = MutableStateFlow(AiConfig(provider = AiProvider.OPENROUTER))
     override val profile = MutableStateFlow(UserProfile())
     override val bolusSettings = MutableStateFlow(BolusSettings())
@@ -254,6 +255,8 @@ private class FakeChatSettingsRepository : SettingsRepository {
     override suspend fun setUse24HourTime(enabled: Boolean) = unused()
     override suspend fun seedFirstRunDefaultsIfNeeded(use24HourTime: Boolean) = unused()
     override suspend fun completeFirstRun(unit: GlucoseUnit) = unused()
+    override suspend fun completeOnboarding(unit: GlucoseUnit) = unused()
+    override suspend fun resetOnboarding() = unused()
     override suspend fun setIsHeroAiEnabled(enabled: Boolean) = unused()
     override suspend fun setShowAdvancedMacros(enabled: Boolean) = unused()
     override suspend fun setPostMealRemindersEnabled(enabled: Boolean) = unused()

@@ -134,6 +134,67 @@ class SettingsDataStoreTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun freshInstallShowsOnboardingUntilCompletedThenReplaysOnReset() = runTest {
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val store = createStore(scope)
+
+        assertFalse(store.needsOnboarding.first())
+
+        store.seedFirstRunDefaults(use24HourTime = false, hasExistingUserData = false)
+        testScheduler.advanceUntilIdle()
+        assertTrue(store.needsOnboarding.first())
+
+        store.completeOnboarding(GlucoseUnit.MMOL)
+        testScheduler.advanceUntilIdle()
+        assertFalse(store.needsOnboarding.first())
+        assertFalse(store.needsGlucoseUnitChoice.first())
+        assertEquals(GlucoseUnit.MMOL, store.settings.first().unit)
+
+        store.resetOnboarding()
+        testScheduler.advanceUntilIdle()
+        assertTrue(store.needsOnboarding.first())
+        assertFalse(store.needsGlucoseUnitChoice.first())
+
+        store.completeOnboarding(GlucoseUnit.MGDL)
+        testScheduler.advanceUntilIdle()
+        assertFalse(store.needsOnboarding.first())
+        assertEquals(GlucoseUnit.MGDL, store.settings.first().unit)
+
+        scope.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun userWhoChoseUnitBeforeOnboardingExistedDoesNotSeeIt() = runTest {
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val store = createStore(scope)
+
+        store.seedFirstRunDefaults(use24HourTime = false, hasExistingUserData = false)
+        store.completeFirstRun(GlucoseUnit.MMOL)
+        testScheduler.advanceUntilIdle()
+
+        assertFalse(store.needsOnboarding.first())
+
+        scope.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun grandfatheredInstallDoesNotSeeOnboarding() = runTest {
+        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+        val store = createStore(scope)
+
+        store.setThemeMode(ThemeMode.AMOLED)
+        store.seedFirstRunDefaults(use24HourTime = true, hasExistingUserData = false)
+        testScheduler.advanceUntilIdle()
+
+        assertFalse(store.needsOnboarding.first())
+
+        scope.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun enabledMarkerCategoriesRoundTripPersistsExplicitSelection() = runTest {
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
         val store = createStore(scope)
