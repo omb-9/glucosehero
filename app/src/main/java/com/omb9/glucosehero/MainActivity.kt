@@ -25,6 +25,8 @@ import androidx.work.ExistingWorkPolicy
 import com.omb9.glucosehero.domain.repository.SettingsRepository
 import com.omb9.glucosehero.ui.LocalOnLogFirstContentReady
 import com.omb9.glucosehero.ui.navigation.GlucoseHeroNavHost
+import com.omb9.glucosehero.ui.navigation.LaunchIntentRoutes
+import com.omb9.glucosehero.ui.navigation.Routes
 import com.omb9.glucosehero.ui.onboarding.FirstRunGlucoseUnitDialog
 import com.omb9.glucosehero.ui.theme.GlucoseHeroTheme
 import com.omb9.glucosehero.ui.theme.shouldKeepSplashScreen
@@ -49,6 +51,15 @@ class MainActivity : ComponentActivity() {
     private var addGlucoseTick by mutableIntStateOf(0)
     private var addMealTick by mutableIntStateOf(0)
     private var addBolusTick by mutableIntStateOf(0)
+    private var healthDataPrivacyTick by mutableIntStateOf(0)
+
+    /**
+     * NavHost start destination, fixed for the life of this activity instance.
+     * Health Connect's privacy policy link launches a new instance whose start
+     * is the privacy screen. Saved across recreation so a later onNewIntent
+     * (which replaces getIntent) cannot change the start of a restored graph.
+     */
+    private var startRoute: String = Routes.HOME
 
     override fun onStart() {
         super.onStart()
@@ -60,6 +71,9 @@ class MainActivity : ComponentActivity() {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        startRoute = savedInstanceState?.getString(STATE_START_ROUTE)
+            ?: LaunchIntentRoutes.startRouteForAction(intent?.action)
+        val launchedForHealthDataPrivacy = startRoute == Routes.HEALTH_DATA_PRIVACY
         handleDestination(intent)
 
         // Null seed is the "not loaded" sentinel. Seeding UserSettings() would
@@ -72,7 +86,8 @@ class MainActivity : ComponentActivity() {
         // logFirstContentReady is set from LogScreen SideEffect when settings
         // are non-null and paging refresh is no longer Loading. That is data
         // plus composition, not draw: splash OnPreDraw skips content draws.
-        val logFirstContentReady = AtomicBoolean(false)
+        // The privacy screen never composes the log, so only wait for settings.
+        val logFirstContentReady = AtomicBoolean(launchedForHealthDataPrivacy)
         splashScreen.setKeepOnScreenCondition {
             if (settingsFlow.value != null) {
                 FirstDrawProbe.logOnce("settings_resolved", "SETTINGS_RESOLVED")
@@ -149,9 +164,14 @@ class MainActivity : ComponentActivity() {
                             addGlucoseTick = addGlucoseTick,
                             addMealTick = addMealTick,
                             addBolusTick = addBolusTick,
+                            startDestination = startRoute,
+                            healthDataPrivacyTick = healthDataPrivacyTick,
+                            onExitFromStart = { finish() },
                         )
 
-                        if (needsUnitChoice) {
+                        // Health Connect can open the privacy screen before the
+                        // app was ever set up; reading it should not demand setup.
+                        if (needsUnitChoice && !launchedForHealthDataPrivacy) {
                             FirstRunGlucoseUnitDialog(
                                 onConfirm = { unit ->
                                     lifecycleScope.launch {
@@ -180,6 +200,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleDestination(intent)
+        if (LaunchIntentRoutes.routeForAction(intent.action) == Routes.HEALTH_DATA_PRIVACY) {
+            healthDataPrivacyTick++
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_START_ROUTE, startRoute)
     }
 
     private fun handleDestination(intent: Intent?) {
@@ -199,5 +227,6 @@ class MainActivity : ComponentActivity() {
         const val DESTINATION_ADD_GLUCOSE = "add_glucose"
         const val DESTINATION_ADD_MEAL = "add_meal"
         const val DESTINATION_ADD_BOLUS = "add_bolus"
+        private const val STATE_START_ROUTE = "start_route"
     }
 }

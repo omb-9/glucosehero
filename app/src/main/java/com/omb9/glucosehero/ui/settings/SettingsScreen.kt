@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Policy
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Sensors
@@ -76,6 +78,7 @@ fun SettingsScreen(
     onAbout: () -> Unit,
     onClinicalTests: () -> Unit,
     onEmergencySos: () -> Unit,
+    onHealthDataPrivacy: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -213,6 +216,21 @@ fun SettingsScreen(
                 title = "Emergency hypo SOS",
                 leadingIcon = Icons.Filled.Warning,
                 onClick = onEmergencySos,
+            )
+
+            SectionHeader("Privacy")
+            NavigationRow(
+                title = HealthDataPrivacyCopy.TITLE,
+                subtitle = "What GlucoseHero reads from and writes to Health Connect",
+                leadingIcon = Icons.Filled.PrivacyTip,
+                onClick = onHealthDataPrivacy,
+            )
+            Spacer(Modifier.height(8.dp))
+            NavigationRow(
+                title = HealthDataPrivacyCopy.POLICY_TITLE,
+                subtitle = "Opens in your browser",
+                leadingIcon = Icons.Filled.Policy,
+                onClick = { openPrivacyPolicy(context) },
             )
 
             SectionHeader("App")

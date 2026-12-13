@@ -113,15 +113,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Pre-Android-14 rationale route. -->
+            <!-- Health Connect privacy policy link, Android 13 and lower.
+                 MainActivity opens the Privacy and health data screen
+                 (LaunchIntentRoutes). -->
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
         </activity>
 
-        <!-- TODO: Both rationale routes currently land on the app's normal
-             start destination. A dedicated rationale screen is owed in a
-             later wave. -->
+        <!-- Health Connect privacy policy link, Android 14 and higher.
+             Targets MainActivity, which reads the VIEW_PERMISSION_USAGE action
+             and opens the Privacy and health data screen (LaunchIntentRoutes). -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"
             android:exported="true"
