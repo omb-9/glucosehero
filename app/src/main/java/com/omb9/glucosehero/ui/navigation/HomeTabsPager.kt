@@ -33,6 +33,7 @@ internal fun HomeTabsPager(
     onAbout: () -> Unit,
     onClinicalTests: () -> Unit,
     onEmergencySos: () -> Unit,
+    onHealthDataPrivacy: () -> Unit,
     addGlucoseTick: Int,
     addMealTick: Int,
     addBolusTick: Int,
@@ -80,6 +81,7 @@ internal fun HomeTabsPager(
                     onAbout = onAbout,
                     onClinicalTests = onClinicalTests,
                     onEmergencySos = onEmergencySos,
+                    onHealthDataPrivacy = onHealthDataPrivacy,
                 )
             }
         }

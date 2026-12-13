@@ -43,8 +43,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
+import java.io.File
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.reflect.KClass
 
 class HealthConnectRepositoryTest {
@@ -333,6 +336,34 @@ class HealthConnectRepositoryTest {
             glucoseDao.inserted.map { it.source }.toSet(),
         )
         assertEquals(1, entryDao.countAll())
+    }
+
+    // ---------- Permission Declaration Tests ----------
+
+    @Test
+    fun `runtime permission request matches the health permissions declared in the manifest`() {
+        // Settings requests allPermissions. A manifest permission missing from
+        // it is declared but never requested, which Play review flags; a
+        // requested permission missing from the manifest is silently denied.
+        val repo = HealthConnectRepository(null, FakeGlucoseSampleDao(), FakeEntryDao())
+        val manifestFile = listOf(
+            File("src/main/AndroidManifest.xml"),
+            File("app/src/main/AndroidManifest.xml"),
+            File("../app/src/main/AndroidManifest.xml"),
+        ).firstOrNull { it.exists() } ?: error("AndroidManifest.xml not found")
+        val factory = DocumentBuilderFactory.newInstance()
+        factory.isNamespaceAware = true
+        val manifest = factory.newDocumentBuilder().parse(manifestFile).documentElement
+        val usesPermissions = manifest.getElementsByTagName("uses-permission")
+        val declared = (0 until usesPermissions.length)
+            .map {
+                (usesPermissions.item(it) as Element)
+                    .getAttributeNS("http://schemas.android.com/apk/res/android", "name")
+            }
+            .filter { it.startsWith("android.permission.health.") }
+            .toSet()
+
+        assertEquals(declared, repo.allPermissions)
     }
 
     // ---------- Write-Back Tests (Phase 2) ----------

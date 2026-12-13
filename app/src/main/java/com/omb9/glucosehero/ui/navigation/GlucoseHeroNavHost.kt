@@ -61,6 +61,7 @@ import com.omb9.glucosehero.ui.settings.ByokSettingsScreen
 import com.omb9.glucosehero.ui.settings.DataSourcesSettingsScreen
 import com.omb9.glucosehero.ui.settings.GlucoseTargetsSettingsScreen
 import com.omb9.glucosehero.ui.settings.HealthConnectSettingsScreen
+import com.omb9.glucosehero.ui.settings.HealthDataPrivacyScreen
 import com.omb9.glucosehero.ui.settings.MealLoggingSettingsScreen
 import com.omb9.glucosehero.ui.settings.NightscoutSettingsScreen
 import com.omb9.glucosehero.ui.settings.ProfileSettingsScreen
@@ -99,6 +100,7 @@ object Routes {
     const val ABOUT_SETTINGS = "about_settings"
     const val CLINICAL_TESTS = "clinical_tests"
     const val EMERGENCY_SOS = "emergency_sos"
+    const val HEALTH_DATA_PRIVACY = "health_data_privacy"
 
     fun entryDetail(entryId: Long) = "entry/$entryId"
 }
@@ -149,6 +151,9 @@ fun GlucoseHeroNavHost(
     addGlucoseTick: Int = 0,
     addMealTick: Int = 0,
     addBolusTick: Int = 0,
+    startDestination: String = Routes.HOME,
+    healthDataPrivacyTick: Int = 0,
+    onExitFromStart: () -> Unit = {},
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -191,6 +196,14 @@ fun GlucoseHeroNavHost(
         }
     }
 
+    // Health Connect privacy link while the app is already open (onNewIntent).
+    // A cold start passes startDestination instead, so this stays at 0 then.
+    LaunchedEffect(healthDataPrivacyTick) {
+        if (healthDataPrivacyTick > 0) {
+            navController.navigate(Routes.HEALTH_DATA_PRIVACY) { launchSingleTop = true }
+        }
+    }
+
     Scaffold(
         bottomBar = {
             AnimatedVisibility(
@@ -217,7 +230,7 @@ fun GlucoseHeroNavHost(
     ) { padding ->
         NavHost(
             navController = navController,
-            startDestination = Routes.HOME,
+            startDestination = startDestination,
             modifier = Modifier
                 .padding(padding)
                 .consumeWindowInsets(padding),
@@ -254,6 +267,7 @@ fun GlucoseHeroNavHost(
                         onAbout = { navController.navigate(Routes.ABOUT_SETTINGS) },
                         onClinicalTests = { navController.navigate(Routes.CLINICAL_TESTS) },
                         onEmergencySos = { navController.navigate(Routes.EMERGENCY_SOS) },
+                        onHealthDataPrivacy = { navController.navigate(Routes.HEALTH_DATA_PRIVACY) },
                         addGlucoseTick = addGlucoseTick,
                         addMealTick = addMealTick,
                         addBolusTick = addBolusTick,
@@ -324,6 +338,20 @@ fun GlucoseHeroNavHost(
             }
             composable(Routes.EMERGENCY_SOS) {
                 EmergencySosSettingsScreen(onBack = { navController.popBackStack() })
+            }
+            composable(Routes.HEALTH_DATA_PRIVACY) {
+                HealthDataPrivacyScreen(
+                    onBack = {
+                        // Opened by Health Connect, this screen is the start
+                        // destination and has nothing to pop back to, so the
+                        // toolbar arrow closes the activity and returns there.
+                        if (navController.previousBackStackEntry != null) {
+                            navController.popBackStack()
+                        } else {
+                            onExitFromStart()
+                        }
+                    },
+                )
             }
             composable(Routes.FOOD_LIBRARY) {
                 FoodLibraryScreen(onBack = { navController.popBackStack() })
