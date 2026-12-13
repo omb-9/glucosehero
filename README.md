@@ -106,15 +106,15 @@ Requirements:
 Steps:
 
 ```bash
-# 1. Configure local.properties with your SDK path:
-#    sdk.dir=C\:\\path\\to\\Android\\Sdk
+# 1. Copy local.properties.example to local.properties and set sdk.dir
+#    to your Android SDK path (local.properties is gitignored).
 
 # 2. Build the debug APK
 ./gradlew assembleDebug
 ```
 
 > [!NOTE]
-> `local.properties` currently holds only the SDK path, and there is no `local.properties.example`. `TODO(owner)`, add a `local.properties.example` documenting the SDK path (and any future keys).
+> `local.properties` holds only the SDK path and is gitignored. [`local.properties.example`](local.properties.example) documents it. Release signing keys are never committed; see the signing notes in [`app/build.gradle.kts`](app/build.gradle.kts) once release signing is configured.
 
 ## Data ownership
 
