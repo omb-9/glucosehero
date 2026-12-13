@@ -69,7 +69,7 @@ class HypoSosNotifier @Inject constructor(
             Formatters.glucoseWithUnit(pending.glucoseMgdl, unit),
             pending.trendLabel,
         )
-        return NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_glucosehero)
             .setContentTitle(context.getString(R.string.notif_hypo_sos_prompt_title))
             .setContentText(body)
@@ -78,14 +78,34 @@ class HypoSosNotifier @Inject constructor(
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setFullScreenIntent(fullScreen, true)
             .setContentIntent(fullScreen)
             .addAction(
                 0,
                 context.getString(R.string.notif_hypo_sos_im_ok),
                 dismiss,
             )
-            .build()
+        // API 34+: USE_FULL_SCREEN_INTENT is special app access that Play only
+        // grants by default to alarm and calling apps. Without it, skip the
+        // full-screen intent; the IMPORTANCE_HIGH channel and PRIORITY_MAX
+        // keep the prompt as a heads-up notification.
+        if (canUseFullScreenIntent()) {
+            builder.setFullScreenIntent(fullScreen, true)
+        }
+        return builder.build()
+    }
+
+    /**
+     * False on API 34+ when the user (or Play policy) has not allowed
+     * full-screen intents for this app. Always true below API 34.
+     */
+    fun canUseFullScreenIntent(): Boolean {
+        val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            context.getSystemService(NotificationManager::class.java)
+                ?.canUseFullScreenIntent() ?: false
+        } else {
+            true
+        }
+        return HypoSosPolicy.shouldSetFullScreenIntent(Build.VERSION.SDK_INT, allowed)
     }
 
     @SuppressLint("MissingPermission")
@@ -112,8 +132,6 @@ class HypoSosNotifier @Inject constructor(
                         context.getString(R.string.notif_hypo_sos_no_service, result.label)
                     SmsSendStatus.RADIO_OFF ->
                         context.getString(R.string.notif_hypo_sos_radio_off, result.label)
-                    SmsSendStatus.HANDED_TO_MESSAGING_APP ->
-                        context.getString(R.string.notif_hypo_sos_handed_to_app, result.label)
                     SmsSendStatus.FAILED ->
                         context.getString(R.string.notif_hypo_sos_failed_recipient, result.label)
                 }
@@ -124,6 +142,52 @@ class HypoSosNotifier @Inject constructor(
             .setContentTitle(context.getString(R.string.notif_hypo_sos_sent_title))
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(RESULT_ID, notification)
+    }
+
+    /**
+     * [SmsDispatchMode.COMPOSER] result: a high priority notification whose
+     * tap opens the system SMS composer with every caregiver in [smstoUri]
+     * and [body] prefilled. Nothing is sent until someone presses send there.
+     *
+     * [composerAlreadyOpen] is true when [HypoSosManager] could also start the
+     * composer directly because the app was visible and unlocked.
+     */
+    @SuppressLint("MissingPermission")
+    fun notifyComposeSms(
+        smstoUri: String,
+        body: String,
+        recipientLabels: List<String>,
+        composerAlreadyOpen: Boolean,
+    ) {
+        if (!canNotify()) return
+        val openComposer = PendingIntent.getActivity(
+            context,
+            REQUEST_COMPOSE,
+            HypoSosSmsSender.composerIntent(smstoUri, body),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val recipients = recipientLabels.joinToString(", ")
+        val text = if (composerAlreadyOpen) {
+            context.getString(R.string.notif_hypo_sos_compose_opened_body, recipients)
+        } else {
+            context.getString(R.string.notif_hypo_sos_compose_body, recipients)
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_glucosehero)
+            .setContentTitle(context.getString(R.string.notif_hypo_sos_compose_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setContentIntent(openComposer)
+            .addAction(
+                0,
+                context.getString(R.string.notif_hypo_sos_compose_action),
+                openComposer,
+            )
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(context).notify(RESULT_ID, notification)
@@ -142,5 +206,6 @@ class HypoSosNotifier @Inject constructor(
         private const val RESULT_ID = 4311
         private const val REQUEST_PROMPT = 4312
         private const val REQUEST_DISMISS = 4313
+        private const val REQUEST_COMPOSE = 4314
     }
 }

@@ -75,9 +75,11 @@ class HypoSosPromptActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     pending?.let { snapshot ->
                         val scope = rememberCoroutineScope()
+                        val dispatchMode = remember { manager.smsDispatchMode() }
                         HypoSosPromptContent(
                             pending = snapshot,
                             unit = settings.unit,
+                            dispatchMode = dispatchMode,
                             onDismiss = {
                                 scope.launch {
                                     manager.dismissPrompt()
@@ -96,6 +98,7 @@ class HypoSosPromptActivity : ComponentActivity() {
 private fun HypoSosPromptContent(
     pending: HypoSosPending,
     unit: GlucoseUnit,
+    dispatchMode: SmsDispatchMode,
     onDismiss: () -> Unit,
 ) {
     var remainingMs by remember { mutableLongStateOf(pending.timeoutAtMillis - System.currentTimeMillis()) }
@@ -146,7 +149,12 @@ private fun HypoSosPromptContent(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            text = stringResource(R.string.hypo_sos_prompt_footer),
+            text = stringResource(
+                when (dispatchMode) {
+                    SmsDispatchMode.AUTO_SEND -> R.string.hypo_sos_prompt_footer
+                    SmsDispatchMode.COMPOSER -> R.string.hypo_sos_prompt_footer_composer
+                },
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

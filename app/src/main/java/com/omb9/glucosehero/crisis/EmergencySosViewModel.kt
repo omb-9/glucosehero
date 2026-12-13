@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.omb9.glucosehero.BuildConfig
 import com.omb9.glucosehero.data.local.datastore.SettingsDataStore
 import com.omb9.glucosehero.util.CrisisDetector
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,6 +31,11 @@ data class EmergencySosUiState(
     val hasSmsPermission: Boolean = false,
     val hasLocationPermission: Boolean = false,
     val hasNotificationPermission: Boolean = true,
+    /** True when this build declares SEND_SMS (Gradle property glucosehero.smsSos). */
+    val smsAutoSendBuilt: Boolean = BuildConfig.SMS_SOS_AUTO_SEND,
+    val smsDispatchMode: SmsDispatchMode = SmsDispatchMode.COMPOSER,
+    val exactAlarmsAllowed: Boolean = true,
+    val fullScreenIntentAllowed: Boolean = true,
 )
 
 @HiltViewModel
@@ -65,6 +71,10 @@ class EmergencySosViewModel @Inject constructor(
             } else {
                 true
             },
+            smsAutoSendBuilt = BuildConfig.SMS_SOS_AUTO_SEND,
+            smsDispatchMode = manager.smsDispatchMode(),
+            exactAlarmsAllowed = manager.canScheduleExactAlarms(),
+            fullScreenIntentAllowed = manager.canUseFullScreenIntent(),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EmergencySosUiState())
 

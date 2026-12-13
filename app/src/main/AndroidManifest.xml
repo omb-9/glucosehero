@@ -14,22 +14,21 @@
         android:name="android.hardware.telephony"
         android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- SEND_SMS is not declared here. It lives in src/smsSos/AndroidManifest.xml
+         and is merged only when the build sets -Pglucosehero.smsSos=true.
+         Without it, the hypo SOS opens the SMS composer instead.
+         See docs/play-permissions.md. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Severe-hypo SOS timeout is a user-facing timer. AlarmManager RTC_WAKEUP
          is the durable backstop when OEMs kill HypoSosForegroundService.
-         SCHEDULE_EXACT_ALARM is denied by default on API 33+, which made
-         canScheduleExactAlarms() false and fell back to inexact
-         setAndAllowWhileIdle. USE_EXACT_ALARM is granted at install.
-         Keep SCHEDULE_EXACT_ALARM for API 31-32 only.
-         SHIP CHECK: Play Console > Policy > App content > Exact alarms
-         (USE_EXACT_ALARM). Policy currently allows alarm/timer or calendar
-         as core functionality. Do not ship until that declaration is filed. -->
-    <uses-permission
-        android:name="android.permission.SCHEDULE_EXACT_ALARM"
-        android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+         USE_EXACT_ALARM is not declared: Play restricts it to alarm clock,
+         timer and calendar apps. SCHEDULE_EXACT_ALARM is user-granted special
+         app access (denied by default for new installs on Android 14+).
+         HypoSosManager checks canScheduleExactAlarms() and falls back to
+         inexact setAndAllowWhileIdle; the SOS settings screen links to the
+         system page that grants it. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />

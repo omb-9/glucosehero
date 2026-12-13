@@ -9,6 +9,15 @@ plugins {
     alias(libs.plugins.androidx.baselineprofile)
 }
 
+// Hypo SOS automatic SMS is opt-in at build time. Default false: SEND_SMS is
+// not declared and the SOS opens the system SMS composer instead. Set
+// glucosehero.smsSos=true (gradle.properties or -Pglucosehero.smsSos=true) to
+// merge src/smsSos/AndroidManifest.xml (SEND_SMS only) into debug and release.
+// No flavors, so task names stay the same. See docs/play-permissions.md.
+val smsSosAutoSend: Boolean = providers.gradleProperty("glucosehero.smsSos")
+    .map { it.trim().toBoolean() }
+    .getOrElse(false)
+
 android {
     namespace = "com.omb9.glucosehero"
     compileSdk = 37 // Updated from 35
@@ -21,6 +30,7 @@ android {
         versionName = "1.0.0"
         vectorDrawables { useSupportLibrary = true }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "SMS_SOS_AUTO_SEND", smsSosAutoSend.toString())
     }
 
     buildTypes {
@@ -48,6 +58,10 @@ android {
     }
     sourceSets {
         getByName("androidTest").assets.srcDir("$projectDir/schemas")
+        if (smsSosAutoSend) {
+            getByName("debug").manifest.srcFile("src/smsSos/AndroidManifest.xml")
+            getByName("release").manifest.srcFile("src/smsSos/AndroidManifest.xml")
+        }
     }
 }
 

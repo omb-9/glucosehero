@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into the debug and release builds only when the Gradle property
+     glucosehero.smsSos=true is set (see app/build.gradle.kts). It adds the
+     restricted SEND_SMS permission so the hypo SOS can text caregivers with
+     no user action. Play only allows SEND_SMS for approved use cases; see
+     docs/play-permissions.md before shipping a build with this overlay. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.SEND_SMS" />
+
+</manifest>
