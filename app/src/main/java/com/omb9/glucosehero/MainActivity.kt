@@ -16,16 +16,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.work.ExistingWorkPolicy
+import com.omb9.glucosehero.domain.model.GlucoseUnit
 import com.omb9.glucosehero.domain.repository.SettingsRepository
 import com.omb9.glucosehero.ui.LocalOnLogFirstContentReady
 import com.omb9.glucosehero.ui.navigation.GlucoseHeroNavHost
-import com.omb9.glucosehero.ui.onboarding.FirstRunGlucoseUnitDialog
+import com.omb9.glucosehero.ui.navigation.Routes
+import com.omb9.glucosehero.ui.onboarding.OnboardingDestination
+import com.omb9.glucosehero.ui.onboarding.OnboardingFlow
+import com.omb9.glucosehero.ui.onboarding.OnboardingResult
 import com.omb9.glucosehero.ui.theme.GlucoseHeroTheme
 import com.omb9.glucosehero.ui.theme.shouldKeepSplashScreen
 import com.omb9.glucosehero.util.FirstDrawProbe
@@ -100,7 +106,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Still read so the guide can tell a true first run (unit never
+        // chosen, preselect from locale) from a replay requested in Settings
+        // (preselect the saved unit).
         val needsUnitChoiceFlow = settingsRepository.needsGlucoseUnitChoice
+            .stateIn(lifecycleScope, SharingStarted.Eagerly, false)
+        val needsOnboardingFlow = settingsRepository.needsOnboarding
             .stateIn(lifecycleScope, SharingStarted.Eagerly, false)
 
         setContent {
@@ -108,6 +119,9 @@ class MainActivity : ComponentActivity() {
                 minActiveState = Lifecycle.State.CREATED,
             )
             val needsUnitChoice by needsUnitChoiceFlow.collectAsStateWithLifecycle(
+                minActiveState = Lifecycle.State.CREATED,
+            )
+            val needsOnboarding by needsOnboardingFlow.collectAsStateWithLifecycle(
                 minActiveState = Lifecycle.State.CREATED,
             )
             val loadedSettings = settings ?: return@setContent
@@ -142,21 +156,38 @@ class MainActivity : ComponentActivity() {
                                 "FIRST_THEMED_CONTENT_DRAW",
                             ),
                     ) {
-                        GlucoseHeroNavHost(
-                            navController = navController,
-                            isHeroAiEnabled = loadedSettings.isHeroAiEnabled,
-                            heroTick = heroTick,
-                            addGlucoseTick = addGlucoseTick,
-                            addMealTick = addMealTick,
-                            addBolusTick = addBolusTick,
-                        )
+                        // The app stays composed under the guide so the Log
+                        // tab still reports first content and the splash can
+                        // dismiss. Its semantics are hidden while the guide is
+                        // up so TalkBack only reads the guide.
+                        Box(
+                            modifier = if (needsOnboarding) {
+                                Modifier.fillMaxSize().clearAndSetSemantics {}
+                            } else {
+                                Modifier.fillMaxSize()
+                            },
+                        ) {
+                            GlucoseHeroNavHost(
+                                navController = navController,
+                                isHeroAiEnabled = loadedSettings.isHeroAiEnabled,
+                                heroTick = heroTick,
+                                addGlucoseTick = addGlucoseTick,
+                                addMealTick = addMealTick,
+                                addBolusTick = addBolusTick,
+                            )
+                        }
 
-                        if (needsUnitChoice) {
-                            FirstRunGlucoseUnitDialog(
-                                onConfirm = { unit ->
-                                    lifecycleScope.launch {
-                                        settingsRepository.completeFirstRun(unit)
-                                    }
+                        if (needsOnboarding) {
+                            OnboardingFlow(
+                                initialUnit = if (needsUnitChoice) {
+                                    GlucoseUnit.defaultForLocale()
+                                } else {
+                                    loadedSettings.unit
+                                },
+                                initialTargetLowMgdl = loadedSettings.targetLowMgdl,
+                                initialTargetHighMgdl = loadedSettings.targetHighMgdl,
+                                onFinish = { result ->
+                                    finishOnboarding(result, navController)
                                 },
                             )
                         }
@@ -174,6 +205,30 @@ class MainActivity : ComponentActivity() {
                     )
                 },
             )
+    }
+
+    private fun finishOnboarding(
+        result: OnboardingResult,
+        navController: NavHostController,
+    ) {
+        lifecycleScope.launch {
+            if (result.targetRangeChanged) {
+                settingsRepository.setTargetRange(
+                    result.targetLowMgdl,
+                    result.targetHighMgdl,
+                )
+            }
+            settingsRepository.completeOnboarding(result.unit)
+        }
+        val route = when (result.destination) {
+            OnboardingDestination.HEALTH_CONNECT -> Routes.HEALTH_CONNECT_SETTINGS
+            OnboardingDestination.DATA_SOURCES -> Routes.DATA_SOURCES
+            OnboardingDestination.HERO_AI -> Routes.AI_SETTINGS
+            null -> null
+        }
+        // Navigate under the guide; it disappears once the flag is written,
+        // revealing the chosen screen with Back returning to Home.
+        if (route != null) navController.navigate(route)
     }
 
     override fun onNewIntent(intent: Intent) {
