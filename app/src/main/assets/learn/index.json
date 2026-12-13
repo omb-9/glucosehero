@@ -1,0 +1,32 @@
+{
+  "contentVersion": 1,
+  "articles": [
+    {
+      "id": "placeholder-recipes",
+      "title": "Placeholder: Recipes",
+      "category": "recipes",
+      "tags": ["placeholder", "recipes"],
+      "file": "placeholder-recipes.md",
+      "sources": [],
+      "reviewedOn": null
+    },
+    {
+      "id": "placeholder-exercise",
+      "title": "Placeholder: Exercise",
+      "category": "exercise",
+      "tags": ["placeholder", "exercise"],
+      "file": "placeholder-exercise.md",
+      "sources": [],
+      "reviewedOn": null
+    },
+    {
+      "id": "placeholder-basics",
+      "title": "Placeholder: Basics",
+      "category": "basics",
+      "tags": ["placeholder", "basics"],
+      "file": "placeholder-basics.md",
+      "sources": [],
+      "reviewedOn": null
+    }
+  ]
+}
