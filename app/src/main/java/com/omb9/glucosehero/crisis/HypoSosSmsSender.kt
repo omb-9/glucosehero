@@ -1,5 +1,6 @@
 package com.omb9.glucosehero.crisis
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -17,9 +18,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Sends caregiver SOS texts and waits for the radio sentIntent instead of
  * treating a non-throwing [SmsManager.sendTextMessage] as success.
  *
- * Without [android.Manifest.permission.SEND_SMS], the honest path is
- * [Intent.ACTION_SENDTO]: the message is handed to the user's messaging app,
- * not confirmed on the radio.
+ * Radio sending only runs in builds made with `glucosehero.smsSos=true`
+ * (see [SmsDispatchMode.AUTO_SEND]) and with SEND_SMS granted. Otherwise
+ * [HypoSosManager] opens the system SMS composer through [composerIntent]:
+ * the message is handed to the user's messaging app, not confirmed on the
+ * radio.
  */
 @Singleton
 class HypoSosSmsSender @Inject constructor(
@@ -28,24 +31,30 @@ class HypoSosSmsSender @Inject constructor(
 
     private val requestCodes = AtomicInteger(REQUEST_SMS_SENT_BASE)
 
-    suspend fun dispatch(
-        phone: String,
-        body: String,
-        hasSmsPermission: Boolean,
-    ): SmsSendStatus {
-        val normalized = phone.filter { it.isDigit() || it == '+' }
+    /**
+     * Sends [body] to [phone] over the radio. Callers must hold SEND_SMS;
+     * [HypoSosManager] only calls this in [SmsDispatchMode.AUTO_SEND].
+     */
+    suspend fun dispatch(phone: String, body: String): SmsSendStatus {
+        val normalized = HypoSosPolicy.normalizePhone(phone)
         if (normalized.isBlank()) return SmsSendStatus.FAILED
-        return if (hasSmsPermission) {
-            sendViaRadio(normalized, body)
-        } else {
-            if (handToMessagingApp(normalized, body)) {
-                SmsSendStatus.HANDED_TO_MESSAGING_APP
-            } else {
-                SmsSendStatus.FAILED
-            }
-        }
+        return sendViaRadio(normalized, body)
     }
 
+    /**
+     * Opens the system SMS composer directly. Only call this while the app is
+     * visible: Android blocks background activity starts, and a blocked start
+     * does not throw. Returns false when no messaging app could be started.
+     */
+    fun openComposer(smstoUri: String, body: String): Boolean =
+        runCatching {
+            context.startActivity(composerIntent(smstoUri, body))
+            true
+        }.getOrDefault(false)
+
+    // SEND_SMS is only declared when the smsSos manifest overlay is merged, and
+    // HypoSosManager only reaches this in AUTO_SEND (flag on and granted).
+    @SuppressLint("MissingPermission")
     private suspend fun sendViaRadio(phone: String, body: String): SmsSendStatus {
         val smsManager = smsManager() ?: return SmsSendStatus.FAILED
         return try {
@@ -62,6 +71,7 @@ class HypoSosSmsSender @Inject constructor(
         }
     }
 
+    @SuppressLint("MissingPermission")
     private suspend fun sendMultipart(
         smsManager: SmsManager,
         phone: String,
@@ -100,17 +110,6 @@ class HypoSosSmsSender @Inject constructor(
         } finally {
             HypoSosSmsSentBroker.forget(token)
         }
-    }
-
-    private fun handToMessagingApp(phone: String, body: String): Boolean {
-        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone")).apply {
-            putExtra("sms_body", body)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        }
-        return runCatching {
-            context.startActivity(intent)
-            true
-        }.getOrDefault(false)
     }
 
     private fun sentPendingIntent(token: String, phone: String): PendingIntent {
@@ -152,5 +151,17 @@ class HypoSosSmsSender @Inject constructor(
         const val EXTRA_PHONE = "sms_sent_phone"
         const val SENT_TIMEOUT_MS: Long = 20_000L
         private const val REQUEST_SMS_SENT_BASE = 4400
+        private const val EXTRA_SMS_BODY = "sms_body"
+
+        /**
+         * [Intent.ACTION_SENDTO] for the system SMS composer, with every
+         * recipient in [smstoUri] (see [HypoSosPolicy.smsComposerUri]) and
+         * [body] prefilled. Needs no SMS permission.
+         */
+        fun composerIntent(smstoUri: String, body: String): Intent =
+            Intent(Intent.ACTION_SENDTO, Uri.parse(smstoUri)).apply {
+                putExtra(EXTRA_SMS_BODY, body)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
     }
 }

@@ -44,6 +44,12 @@ class HypoSosTimeoutAlarmInstrumentedTest {
 
     @Before
     fun setUp() = runBlocking {
+        // SCHEDULE_EXACT_ALARM is denied by default for new installs on
+        // Android 14+. Grant it the way the user would from Settings so the
+        // backstop tests exercise the exact path, not the inexact fallback.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            shell("appops set ${context.packageName} SCHEDULE_EXACT_ALARM allow")
+        }
         previousEnabled = store.hypoSosEnabled.first()
         previousContacts = store.caregiverContactsSnapshot()
         previousPending = store.hypoSosPendingJson.first()
@@ -76,19 +82,27 @@ class HypoSosTimeoutAlarmInstrumentedTest {
             .requestedPermissions
             ?.toList()
             .orEmpty()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             assertTrue(
-                "API 33+ must declare USE_EXACT_ALARM, got $requested",
+                "API 31+ must declare SCHEDULE_EXACT_ALARM, got $requested",
+                Manifest.permission.SCHEDULE_EXACT_ALARM in requested,
+            )
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            assertFalse(
+                "USE_EXACT_ALARM is Play-restricted to alarm and calendar apps; " +
+                    "it must not be declared, got $requested",
                 Manifest.permission.USE_EXACT_ALARM in requested,
             )
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val alarmManager = context.getSystemService(AlarmManager::class.java)
             assertTrue(
-                "SOS timeout backstop requires canScheduleExactAlarms(); " +
-                    "inexact setAndAllowWhileIdle is Doze-deferrable",
+                "SOS timeout backstop requires canScheduleExactAlarms() once the " +
+                    "user allows it; inexact setAndAllowWhileIdle is Doze-deferrable",
                 alarmManager.canScheduleExactAlarms(),
             )
+            assertTrue(manager.canScheduleExactAlarms())
         }
     }
 
@@ -153,11 +167,13 @@ class HypoSosTimeoutAlarmInstrumentedTest {
         )
     }
 
-    private fun dumpsysAlarm(): String =
+    private fun dumpsysAlarm(): String = shell("dumpsys alarm")
+
+    private fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(
             InstrumentationRegistry.getInstrumentation()
                 .uiAutomation
-                .executeShellCommand("dumpsys alarm"),
+                .executeShellCommand(command),
         ).bufferedReader().use { it.readText() }
 
     private suspend fun assertPendingBatch(expectPresent: Boolean) {

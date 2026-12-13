@@ -64,12 +64,19 @@
     <string name="emergency_sos_enable">Enable caregiver SOS</string>
     <string name="emergency_sos_timeout">Prompt timeout: %1$d minutes</string>
     <string name="emergency_sos_grant_permissions">Grant SMS, location, and notifications</string>
+    <string name="emergency_sos_grant_permissions_no_sms">Grant location and notifications</string>
+    <string name="emergency_sos_mode_auto_send">Active behavior: when the countdown ends, GlucoseHero texts your caregivers automatically.</string>
+    <string name="emergency_sos_mode_composer">Active behavior: when the countdown ends, GlucoseHero opens your messaging app with the SOS text filled in, and nothing is sent until someone presses send.</string>
+    <string name="emergency_sos_exact_alarm_warning">Exact alarms are off for GlucoseHero, so the SOS countdown can end several minutes late while the phone is idle.</string>
+    <string name="emergency_sos_exact_alarm_action">Allow exact alarms</string>
+    <string name="emergency_sos_full_screen_warning">Full-screen alerts are off for GlucoseHero, so the SOS prompt shows as a notification instead of covering the lock screen.</string>
+    <string name="emergency_sos_full_screen_action">Allow full-screen alerts</string>
     <string name="emergency_sos_permission_status">SMS: %1$s · Location: %2$s · Notifications: %3$s</string>
     <string name="emergency_sos_caregivers">Caregivers</string>
     <string name="emergency_sos_caregiver_name">Name</string>
     <string name="emergency_sos_caregiver_phone">Phone number</string>
     <string name="emergency_sos_add_caregiver">Add caregiver</string>
-    <string name="emergency_sos_disclaimer">SOS texts are sent from this phone via SMS. Grant SMS and location permission for dispatch. This is not a substitute for emergency services. Call 911 if you need immediate help.</string>
+    <string name="emergency_sos_disclaimer">SOS texts go out from this phone over SMS. Grant location permission so the text can include your position. This is not a substitute for emergency services. Call 911 if you need immediate help.</string>
     <string name="notif_hypo_sos_channel_name">Severe low glucose SOS</string>
     <string name="notif_hypo_sos_channel_description">Severe hypoglycemia prompts and caregiver dispatch</string>
     <string name="notif_hypo_sos_prompt_title">Severe low glucose</string>
@@ -82,11 +89,15 @@
     <string name="notif_hypo_sos_no_service">Could not send to %1$s: no cellular signal.</string>
     <string name="notif_hypo_sos_radio_off">Could not send to %1$s: airplane mode or radio off.</string>
     <string name="notif_hypo_sos_failed_recipient">Could not send to %1$s.</string>
-    <string name="notif_hypo_sos_handed_to_app">Opened your messaging app for %1$s. Confirm send there.</string>
+    <string name="notif_hypo_sos_compose_title">Send caregiver SOS</string>
+    <string name="notif_hypo_sos_compose_body">Tap to open your messaging app with the SOS text for %1$s, then press send.</string>
+    <string name="notif_hypo_sos_compose_opened_body">Your messaging app is open with the SOS text for %1$s. Press send there. Tap here to reopen it.</string>
+    <string name="notif_hypo_sos_compose_action">Open SOS text</string>
     <string name="hypo_sos_prompt_title">Severe low glucose</string>
     <string name="hypo_sos_prompt_body">Current reading %1$s (%2$s). If you dismiss this, caregivers will not be texted.</string>
     <string name="hypo_sos_prompt_countdown">SOS in %1$d:%2$02d</string>
     <string name="hypo_sos_prompt_footer">If you do not respond, GlucoseHero will text your caregivers with this reading, trend, and location.</string>
+    <string name="hypo_sos_prompt_footer_composer">If you do not respond, GlucoseHero will open your messaging app with an SOS text to your caregivers, with this reading, trend, and location. It is only sent when someone presses send.</string>
     <string name="hypo_sos_banner_title">Severe low glucose SOS armed</string>
     <string name="hypo_sos_banner_action">I\'m OK, cancel SOS</string>
 

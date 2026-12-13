@@ -15,6 +15,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.omb9.glucosehero.BuildConfig
 import com.omb9.glucosehero.data.local.datastore.SettingsDataStore
 import com.omb9.glucosehero.data.local.db.EntryDao
 import com.omb9.glucosehero.forecast.GlucoseForecastEngine
@@ -40,6 +41,9 @@ import kotlinx.serialization.encodeToString
 /**
  * Severe-hypo SOS: prompt, 5-minute dismiss window, then caregiver SMS
  * with GPS and trend. Journal-text crisis matching stays on [CrisisDetector].
+ *
+ * The SMS goes out automatically only in [SmsDispatchMode.AUTO_SEND]; in
+ * [SmsDispatchMode.COMPOSER] the system SMS composer is prefilled instead.
  */
 @Singleton
 class HypoSosManager @Inject constructor(
@@ -126,16 +130,19 @@ class HypoSosManager @Inject constructor(
         // Full-screen intent is suppressed while the device is unlocked and this
         // process is in the foreground, so start the prompt activity ourselves.
         // When the keyguard is locked, leave FSI as the only launcher.
-        if (shouldLaunchPromptUiDirectly()) {
+        if (canStartActivityDirectly()) {
             runCatching { launchPromptUi() }
         }
     }
 
     /**
-     * True when [launchPromptUi] should open [HypoSosPromptActivity] because
-     * Android will not deliver the notification full-screen intent.
+     * True when this process may start an activity itself: the app is in the
+     * foreground and the keyguard is not locked. Used to open
+     * [HypoSosPromptActivity] when Android will not deliver the notification
+     * full-screen intent, and to open the SMS composer in
+     * [SmsDispatchMode.COMPOSER].
      */
-    private fun shouldLaunchPromptUiDirectly(): Boolean {
+    private fun canStartActivityDirectly(): Boolean {
         val appForegrounded = ProcessLifecycleOwner.get().lifecycle.currentState
             .isAtLeast(Lifecycle.State.STARTED)
         if (!appForegrounded) return false
@@ -159,19 +166,66 @@ class HypoSosManager @Inject constructor(
             .filter { it.phone.isNotBlank() }
         val location = lastKnownLocation()
         val body = sosMessage(pending, location)
-        val hasSms = hasSmsPermission()
-        val results = contacts.map { contact ->
-            val status = smsSender.dispatch(contact.phone, body, hasSms)
-            RecipientSmsResult(
-                label = contact.name.ifBlank { contact.phone },
-                status = status,
-            )
+        when (smsDispatchMode()) {
+            SmsDispatchMode.AUTO_SEND -> {
+                val results = contacts.map { contact ->
+                    val status = smsSender.dispatch(contact.phone, body)
+                    RecipientSmsResult(
+                        label = contact.name.ifBlank { contact.phone },
+                        status = status,
+                    )
+                }
+                settingsDataStore.setHypoSosLastSentMillis(System.currentTimeMillis())
+                cancelLocked()
+                notifier.notifyDispatchResult(results)
+            }
+            SmsDispatchMode.COMPOSER -> {
+                val smstoUri = HypoSosPolicy.smsComposerUri(contacts.map { it.phone })
+                settingsDataStore.setHypoSosLastSentMillis(System.currentTimeMillis())
+                cancelLocked()
+                if (smstoUri == null) {
+                    notifier.notifyDispatchResult(emptyList())
+                } else {
+                    // Only start the composer ourselves while the app is visible
+                    // and unlocked; a background start is blocked silently. The
+                    // notification stays either way so the text can be reopened.
+                    val opened = canStartActivityDirectly() &&
+                        smsSender.openComposer(smstoUri, body)
+                    notifier.notifyComposeSms(
+                        smstoUri = smstoUri,
+                        body = body,
+                        recipientLabels = contacts.map { it.name.ifBlank { it.phone } },
+                        composerAlreadyOpen = opened,
+                    )
+                }
+            }
         }
-        settingsDataStore.setHypoSosLastSentMillis(System.currentTimeMillis())
-        cancelLocked()
-        notifier.notifyDispatchResult(results)
         stopService()
     }
+
+    /**
+     * [SmsDispatchMode.AUTO_SEND] only when this build declares SEND_SMS
+     * ([BuildConfig.SMS_SOS_AUTO_SEND]) and the user granted it.
+     */
+    fun smsDispatchMode(): SmsDispatchMode =
+        HypoSosPolicy.smsDispatchMode(BuildConfig.SMS_SOS_AUTO_SEND, hasSmsPermission())
+
+    /**
+     * False on API 31+ when exact alarms are not allowed for this app, in which
+     * case the SOS timeout uses inexact setAndAllowWhileIdle and may be late
+     * in Doze. Always true below API 31.
+     */
+    fun canScheduleExactAlarms(): Boolean {
+        val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() ?: false
+        } else {
+            true
+        }
+        return HypoSosPolicy.useExactAlarm(Build.VERSION.SDK_INT, allowed)
+    }
+
+    /** See [HypoSosNotifier.canUseFullScreenIntent]. */
+    fun canUseFullScreenIntent(): Boolean = notifier.canUseFullScreenIntent()
 
     private suspend fun trendSnapshot(
         glucoseMgdl: Double,
@@ -201,15 +255,31 @@ class HypoSosManager @Inject constructor(
     private fun scheduleTimeoutAlarm(atMillis: Long) {
         val alarmManager = context.getSystemService(AlarmManager::class.java)
         val pendingIntent = timeoutPendingIntent()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-            Log.w(
-                TAG,
-                "Exact SOS timeout alarm denied; falling back to inexact setAndAllowWhileIdle",
-            )
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pendingIntent)
-            return
+        // Checked inline (not only via canScheduleExactAlarms()) so the API 31
+        // guard and the exact call sit in one method.
+        val exactAllowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            alarmManager.canScheduleExactAlarms()
+        } else {
+            true
         }
-        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pendingIntent)
+        if (HypoSosPolicy.useExactAlarm(Build.VERSION.SDK_INT, exactAllowed)) {
+            try {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    atMillis,
+                    pendingIntent,
+                )
+                return
+            } catch (e: SecurityException) {
+                // Access was revoked between the check and the call.
+                Log.w(TAG, "Exact SOS timeout alarm rejected", e)
+            }
+        }
+        Log.w(
+            TAG,
+            "Exact SOS timeout alarm not allowed; falling back to inexact setAndAllowWhileIdle",
+        )
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pendingIntent)
     }
 
     /**

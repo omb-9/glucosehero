@@ -1,7 +1,10 @@
 package com.omb9.glucosehero.crisis
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -23,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -34,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -52,6 +57,12 @@ fun EmergencySosSettingsScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { viewModel.refreshPermissions() }
+    // Special app access pages (exact alarms, full-screen intents) return here
+    // with no result; refresh either way so the warnings update.
+    val settingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { viewModel.refreshPermissions() }
+    val packageUri = Uri.parse("package:" + LocalContext.current.packageName)
 
     Scaffold(
         topBar = {
@@ -79,6 +90,16 @@ fun EmergencySosSettingsScreen(
                 text = stringResource(R.string.emergency_sos_intro),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(
+                    when (state.smsDispatchMode) {
+                        SmsDispatchMode.AUTO_SEND -> R.string.emergency_sos_mode_auto_send
+                        SmsDispatchMode.COMPOSER -> R.string.emergency_sos_mode_composer
+                    },
+                ),
+                style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(16.dp))
             Row(
@@ -109,7 +130,11 @@ fun EmergencySosSettingsScreen(
             Button(
                 onClick = {
                     val needed = buildList {
-                        add(Manifest.permission.SEND_SMS)
+                        // Builds without the smsSos manifest overlay do not
+                        // declare SEND_SMS, so never ask for it there.
+                        if (HypoSosPolicy.shouldRequestSmsPermission(state.smsAutoSendBuilt)) {
+                            add(Manifest.permission.SEND_SMS)
+                        }
                         add(Manifest.permission.ACCESS_FINE_LOCATION)
                         add(Manifest.permission.ACCESS_COARSE_LOCATION)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -120,19 +145,61 @@ fun EmergencySosSettingsScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(stringResource(R.string.emergency_sos_grant_permissions))
+                Text(
+                    stringResource(
+                        if (state.smsAutoSendBuilt) {
+                            R.string.emergency_sos_grant_permissions
+                        } else {
+                            R.string.emergency_sos_grant_permissions_no_sms
+                        },
+                    ),
+                )
             }
             Spacer(Modifier.height(8.dp))
             Text(
                 text = stringResource(
                     R.string.emergency_sos_permission_status,
-                    if (state.hasSmsPermission) "yes" else "no",
+                    when {
+                        !state.smsAutoSendBuilt -> "not used"
+                        state.hasSmsPermission -> "yes"
+                        else -> "no"
+                    },
                     if (state.hasLocationPermission) "yes" else "no",
                     if (state.hasNotificationPermission) "yes" else "no",
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (!state.exactAlarmsAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Spacer(Modifier.height(12.dp))
+                SosAccessWarning(
+                    message = stringResource(R.string.emergency_sos_exact_alarm_warning),
+                    actionLabel = stringResource(R.string.emergency_sos_exact_alarm_action),
+                    onAction = {
+                        runCatching {
+                            settingsLauncher.launch(
+                                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri),
+                            )
+                        }
+                    },
+                )
+            }
+            if (!state.fullScreenIntentAllowed &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            ) {
+                Spacer(Modifier.height(12.dp))
+                SosAccessWarning(
+                    message = stringResource(R.string.emergency_sos_full_screen_warning),
+                    actionLabel = stringResource(R.string.emergency_sos_full_screen_action),
+                    onAction = {
+                        runCatching {
+                            settingsLauncher.launch(
+                                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, packageUri),
+                            )
+                        }
+                    },
+                )
+            }
             Spacer(Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.emergency_sos_caregivers),
@@ -201,6 +268,31 @@ fun EmergencySosSettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(14.dp),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SosAccessWarning(
+    message: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onAction) {
+                Text(actionLabel)
             }
         }
     }

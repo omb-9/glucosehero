@@ -13,7 +13,6 @@ enum class SmsSendStatus {
     NO_SERVICE,
     RADIO_OFF,
     FAILED,
-    HANDED_TO_MESSAGING_APP,
 }
 
 data class RecipientSmsResult(
