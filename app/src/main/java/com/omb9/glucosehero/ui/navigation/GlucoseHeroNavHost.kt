@@ -52,6 +52,9 @@ import com.omb9.glucosehero.crisis.EmergencySosSettingsScreen
 import com.omb9.glucosehero.ui.entrydetail.EntryDetailScreen
 import com.omb9.glucosehero.ui.foods.FoodLibraryScreen
 import com.omb9.glucosehero.ui.insights.FoodImpactScreen
+import com.omb9.glucosehero.ui.insights.learn.LearnArticleScreen
+import com.omb9.glucosehero.ui.insights.learn.LearnArticleViewModel
+import com.omb9.glucosehero.ui.insights.learn.LearnLibraryScreen
 import com.omb9.glucosehero.ui.settings.AboutSettingsScreen
 import com.omb9.glucosehero.ui.settings.AdvancedSettingsScreen
 import com.omb9.glucosehero.ui.settings.AiSettingsScreen
@@ -84,6 +87,8 @@ object Routes {
     const val ENTRY_DETAIL = "entry/{entryId}"
     const val FOOD_LIBRARY = "food_library"
     const val FOOD_IMPACT = "food_impact"
+    const val LEARN = "learn"
+    const val LEARN_ARTICLE = "learn/{articleId}"
     const val AI_SETTINGS = "ai_settings"
     const val BYOK_SETTINGS = "byok_settings"
     const val PROFILE_SETTINGS = "profile_settings"
@@ -101,6 +106,9 @@ object Routes {
     const val EMERGENCY_SOS = "emergency_sos"
 
     fun entryDetail(entryId: Long) = "entry/$entryId"
+
+    /** Article ids are validated as URL-safe slugs by LearnIndexParser, so no encoding is needed. */
+    fun learnArticle(articleId: String) = "learn/$articleId"
 }
 
 internal data class TopLevelDestination(
@@ -329,7 +337,24 @@ fun GlucoseHeroNavHost(
                 FoodLibraryScreen(onBack = { navController.popBackStack() })
             }
             composable(Routes.FOOD_IMPACT) {
-                FoodImpactScreen(onBack = { navController.popBackStack() })
+                FoodImpactScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenLearn = { navController.navigate(Routes.LEARN) },
+                )
+            }
+            composable(Routes.LEARN) {
+                LearnLibraryScreen(
+                    onBack = { navController.popBackStack() },
+                    onArticleClick = { id -> navController.navigate(Routes.learnArticle(id)) },
+                )
+            }
+            composable(
+                route = Routes.LEARN_ARTICLE,
+                arguments = listOf(
+                    navArgument(LearnArticleViewModel.ARTICLE_ID_ARG) { type = NavType.StringType },
+                ),
+            ) {
+                LearnArticleScreen(onBack = { navController.popBackStack() })
             }
             composable(
                 route = Routes.ENTRY_DETAIL,
