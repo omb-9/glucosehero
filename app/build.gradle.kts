@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -8,6 +9,30 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.androidx.baselineprofile)
 }
+
+// Release signing (Play upload key). Values come from keystore.properties in the
+// project root when that file exists (see keystore.properties.example), and
+// otherwise from the GLUCOSEHERO_KEYSTORE, GLUCOSEHERO_KEYSTORE_PASSWORD,
+// GLUCOSEHERO_KEY_ALIAS and GLUCOSEHERO_KEY_PASSWORD environment variables (CI).
+// When any value is missing, release stays unsigned so fresh clones and CI
+// without secrets still build. Never commit keystore.properties or the keystore.
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val releaseSigning: Map<String, String?> = if (keystorePropertiesFile.isFile) {
+    val keystoreProperties = Properties()
+    keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+    listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        .associateWith { key -> keystoreProperties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() } }
+} else {
+    mapOf(
+        "storeFile" to "GLUCOSEHERO_KEYSTORE",
+        "storePassword" to "GLUCOSEHERO_KEYSTORE_PASSWORD",
+        "keyAlias" to "GLUCOSEHERO_KEY_ALIAS",
+        "keyPassword" to "GLUCOSEHERO_KEY_PASSWORD",
+    ).mapValues { (_, envName) ->
+        providers.environmentVariable(envName).orNull?.trim()?.takeIf { it.isNotEmpty() }
+    }
+}
+val hasReleaseSigning = releaseSigning.values.all { it != null }
 
 android {
     namespace = "com.omb9.glucosehero"
@@ -23,8 +48,24 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                // A relative storeFile resolves against the project root; an
+                // absolute path is used as is.
+                storeFile = rootProject.file(releaseSigning.getValue("storeFile")!!)
+                storePassword = releaseSigning.getValue("storePassword")
+                keyAlias = releaseSigning.getValue("keyAlias")
+                keyPassword = releaseSigning.getValue("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

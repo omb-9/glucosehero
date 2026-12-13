@@ -15,7 +15,12 @@ android {
         applicationId = "com.omb9.glucosehero"
         minSdk = 30
         targetSdk = 37
-        versionCode = 1
+        // Play needs a distinct versionCode for every artifact of one
+        // applicationId. Scheme: the phone app (:app) uses 1..1999999 and the
+        // watch uses 2000000 + the phone versionCode, so phone 1 pairs with
+        // wear 2000001. Bump both modules together on every release, and keep
+        // versionName in step with the phone app.
+        versionCode = 2000001
         versionName = "1.0.0"
         vectorDrawables { useSupportLibrary = true }
     }

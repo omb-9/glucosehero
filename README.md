@@ -111,7 +111,12 @@ Steps:
 
 # 2. Build the debug APK
 ./gradlew assembleDebug
+
+# 3. Build the release bundle for Google Play
+./gradlew :app:bundleRelease
 ```
+
+Release signing is optional. To sign release builds with your Play upload key, copy [`keystore.properties.example`](keystore.properties.example) to `keystore.properties` in the project root and fill it in, or set the `GLUCOSEHERO_KEYSTORE`, `GLUCOSEHERO_KEYSTORE_PASSWORD`, `GLUCOSEHERO_KEY_ALIAS` and `GLUCOSEHERO_KEY_PASSWORD` environment variables. Without them the release build is produced unsigned. Never commit `keystore.properties` or the keystore file.
 
 > [!NOTE]
 > `local.properties` currently holds only the SDK path, and there is no `local.properties.example`. `TODO(owner)`, add a `local.properties.example` documenting the SDK path (and any future keys).
